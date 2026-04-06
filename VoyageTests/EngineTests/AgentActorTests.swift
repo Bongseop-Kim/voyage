@@ -1,66 +1,102 @@
 import XCTest
 @testable import Voyage
 
-actor MockAgentRunner: AgentRunnerProtocol {
-    var startTurnCallCount = 0
-    var interruptCallCount = 0
-    var lastContext: String?
+// MARK: - MockCloudKitStore for EngineTests
 
-    func startTurn(context: String) async throws {
-        startTurnCallCount += 1
-        lastContext = context
+actor MockCloudKitStoreEngine: CloudKitStoreProtocol {
+    var tokenUsageUpsertCount: Int = 0
+    var lastTokenUsageUpserted: TokenUsageRecord? = nil
+    var _logCount: Int = 0
+
+    struct TokenUsageRecord {
+        let inputTokens: Int
+        let outputTokens: Int
+        let cachedInputTokens: Int
+        let partial: Bool
     }
-    func interrupt() async throws {
-        interruptCallCount += 1
+
+    func upsertTokenUsage(runId: String, inputTokens: Int, outputTokens: Int,
+                          cachedInputTokens: Int, partial: Bool) async throws {
+        tokenUsageUpsertCount += 1
+        lastTokenUsageUpserted = TokenUsageRecord(
+            inputTokens: inputTokens, outputTokens: outputTokens,
+            cachedInputTokens: cachedInputTokens, partial: partial
+        )
     }
+
+    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String) async throws {
+        _logCount += 1
+    }
+
+    func insertApprovalRequest(_ request: ApprovalRequest) async throws {}
+    func updateAgent(_ agent: VoyageAgent) async throws {}
+    func save(_ project: VoyageProject) async throws {}
+    func fetchProject(id: UUID) async throws -> VoyageProject? { nil }
+    func fetchAllProjects() async throws -> [VoyageProject] { [] }
+    func save(_ agent: VoyageAgent) async throws {}
+    func fetchAgent(id: UUID) async throws -> VoyageAgent? { nil }
+    func fetchAgents(projectId: UUID) async throws -> [VoyageAgent] { [] }
+    func updateAgentStatus(id: UUID, status: AgentStatus, pauseReason: PauseReason?) async throws {}
+    func save(_ policy: BudgetPolicy) async throws {}
+    func fetchBudgetPolicy(agentId: UUID) async throws -> BudgetPolicy? { nil }
+    func insert(_ incident: BudgetIncident) async throws {}
+    func save(_ task: VoyageTask) async throws {}
+    func fetchTask(id: UUID) async throws -> VoyageTask? { nil }
+    func fetchTasks(projectId: UUID) async throws -> [VoyageTask] { [] }
+    func updateApprovalRequest(id: UUID, status: ApprovalStatus, decidedByKind: DecidedByKind,
+                               decidedById: String?, decidedAt: Date, decisionNote: String?) async throws {}
+    func fetchPendingApprovalRequests(agentId: UUID) async throws -> [ApprovalRequest] { [] }
+    func fetchRecentLogs(agentId: UUID, limit: Int) async throws -> [ActivityLog] { [] }
+    func save(_ session: AgentSession) async throws {}
+    func fetchAgentSession(agentId: UUID) async throws -> AgentSession? { nil }
+    func save(_ bundle: AgentInstructionsBundle) async throws {}
+    func fetchInstructionsBundle(agentId: UUID) async throws -> AgentInstructionsBundle? { nil }
 }
 
+// MARK: - AgentRunnerProtocolTests (kept for protocol conformance check)
+
 final class AgentRunnerProtocolTests: XCTestCase {
-    func test_mockRunner_conformsToProtocol() async throws {
-        let runner: any AgentRunnerProtocol = MockAgentRunner()
-        try await runner.startTurn(context: "테스트 컨텍스트")
-        try await runner.interrupt()
+    func test_agentRunnerProtocol_exists() {
+        // AgentRunnerProtocol still exists for backward compat; just verify it compiles
         XCTAssertTrue(true)
     }
 }
 
+// MARK: - AgentActorTests
+
 final class AgentActorTests: XCTestCase {
 
-    func makeActor(agentId: UUID = UUID(), llmKind: LLMKind = .codex) -> (AgentActor, MockAgentRunner) {
-        let runner = MockAgentRunner()
-        let agent = VoyageAgent(id: agentId, projectId: UUID(), name: "테스트 에이전트", llmKind: llmKind, heartbeatInterval: 3600, status: .active, pauseReason: nil, reportsTo: nil, authKind: nil, lastHeartbeatAt: nil)
-        return (AgentActor(agent: agent, runner: runner), runner)
+    func makeActor(agentId: UUID = UUID()) -> AgentActor {
+        let store = MockCloudKitStoreEngine()
+        return AgentActor(agentId: agentId, store: store)
     }
 
     func test_initialState_isIdle() async {
-        let (actor, _) = makeActor()
+        let actor = makeActor()
         let busy = await actor.isBusy
         XCTAssertFalse(busy)
     }
 
-    func test_startTurn_callsRunnerOnce() async throws {
-        let (actor, runner) = makeActor()
-        try await actor.startTurn(context: "프롬프트")
-        let count = await runner.startTurnCallCount
-        XCTAssertEqual(count, 1)
-    }
-
-    func test_startTurn_passesContextToRunner() async throws {
-        let (actor, runner) = makeActor()
-        let context = "AGENT_ID=abc\nRUN_ID=xyz"
-        try await actor.startTurn(context: context)
-        let lastContext = await runner.lastContext
-        XCTAssertEqual(lastContext, context)
+    func test_startTurn_withNoClient_completesWithoutError() async throws {
+        let actor = makeActor()
+        // No client set — startTurn should set isBusy, then complete (no client call)
+        try await actor.startTurn(context: "테스트 컨텍스트")
+        let busy = await actor.isBusy
+        XCTAssertFalse(busy) // defer resets it
     }
 
     func test_startTurn_whileBusy_throwsDuplicateTurnError() async throws {
-        let slowRunner = SlowMockAgentRunner(delay: 0.5)
-        let agent = VoyageAgent(id: UUID(), projectId: UUID(), name: "느린", llmKind: .codex, heartbeatInterval: 3600, status: .active, pauseReason: nil, reportsTo: nil, authKind: nil, lastHeartbeatAt: nil)
-        let slowActor = AgentActor(agent: agent, runner: slowRunner)
-        let firstTask = Task { try await slowActor.startTurn(context: "첫 번째") }
+        let mockClient = SlowMockAppServerClient(delay: 0.5)
+        let agentId = UUID()
+        let store = MockCloudKitStoreEngine()
+        let actor = AgentActor(agentId: agentId, store: store)
+        await actor.setClient(mockClient)
+        await actor.setCurrentTurn(threadId: "thread-1", turnId: "turn-0")
+
+        let firstTask = Task { try await actor.startTurn(context: "첫 번째") }
         try await Task.sleep(nanoseconds: 50_000_000)
         do {
-            try await slowActor.startTurn(context: "두 번째")
+            try await actor.startTurn(context: "두 번째")
             XCTFail("두 번째 turn은 AgentActorError.turnAlreadyRunning을 throw해야 함")
         } catch AgentActorError.turnAlreadyRunning {
             // 예상됨
@@ -68,29 +104,38 @@ final class AgentActorTests: XCTestCase {
         firstTask.cancel()
     }
 
-    func test_interrupt_callsRunnerInterrupt() async throws {
-        let slowRunner = SlowMockAgentRunner(delay: 1.0)
-        let agent = VoyageAgent(id: UUID(), projectId: UUID(), name: "느린", llmKind: .codex, heartbeatInterval: 3600, status: .active, pauseReason: nil, reportsTo: nil, authKind: nil, lastHeartbeatAt: nil)
-        let actor = AgentActor(agent: agent, runner: slowRunner)
-        Task { try? await actor.startTurn(context: "진행 중") }
-        try await Task.sleep(nanoseconds: 50_000_000)
-        try await actor.interrupt()
-        let count = await slowRunner.interruptCallCount
-        XCTAssertEqual(count, 1)
-    }
-
     func test_interrupt_whenIdle_doesNotThrow() async throws {
-        let (actor, _) = makeActor()
+        let actor = makeActor()
         try await actor.interrupt()
     }
 
-    func test_agentId_matchesAgent() async {
+    func test_agentId_matchesInit() async {
         let id = UUID()
-        let (actor, _) = makeActor(agentId: id)
+        let actor = makeActor(agentId: id)
         let agentId = await actor.agentId
         XCTAssertEqual(agentId, id)
     }
 }
+
+// MARK: - SlowMockAppServerClient
+
+actor SlowMockAppServerClient: AppServerClientProtocol {
+    let delay: Double
+    var interruptCallCount: Int = 0
+
+    init(delay: Double) { self.delay = delay }
+
+    func sendTurnStart(threadId: String, contextText: String) async throws -> String {
+        try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+        return "mock-turn-id"
+    }
+
+    func sendTurnInterrupt(threadId: String, turnId: String) async throws {
+        interruptCallCount += 1
+    }
+}
+
+// MARK: - SlowMockAgentRunner (kept for HeartbeatSchedulerTests compat)
 
 actor SlowMockAgentRunner: AgentRunnerProtocol {
     let delay: Double

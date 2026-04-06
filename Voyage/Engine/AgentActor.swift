@@ -1,30 +1,177 @@
+// Voyage/Engine/AgentActor.swift
 import Foundation
 
 enum AgentActorError: Error, Equatable {
     case turnAlreadyRunning
 }
 
-actor AgentActor {
+// RedactionFilter stub (Plan 4 will implement fully)
+enum RedactionFilter {
+    static func apply(_ text: String) -> String { return text }
+}
+
+actor AgentActor: AppServerClientDelegate {
+
+    // MARK: - HeartbeatScheduler compatibility
     private(set) var isBusy: Bool = false
-    var agentId: UUID { agent.id }
+    let agentId: UUID
 
-    private let agent: VoyageAgent
-    private let runner: any AgentRunnerProtocol
+    // MARK: - Dependencies
+    private let store: any CloudKitStoreProtocol
+    private var appServerClient: (any AppServerClientProtocol)?
 
-    init(agent: VoyageAgent, runner: any AgentRunnerProtocol) {
-        self.agent = agent
-        self.runner = runner
+    // MARK: - State
+    private(set) var lastKnownCumulativeUsage: CodexTokenSnapshot?
+    private var currentThreadId: String?
+    private var currentTurnId: String?
+    private var currentRunId: String = UUID().uuidString
+
+    // MARK: - Init
+    init(agentId: UUID, store: any CloudKitStoreProtocol) {
+        self.agentId = agentId
+        self.store = store
     }
+
+    func setClient(_ client: any AppServerClientProtocol) {
+        self.appServerClient = client
+    }
+
+    func setCurrentTurn(threadId: String, turnId: String) {
+        self.currentThreadId = threadId
+        self.currentTurnId = turnId
+    }
+
+    // MARK: - HeartbeatScheduler compat methods
 
     func startTurn(context: String) async throws {
         guard !isBusy else { throw AgentActorError.turnAlreadyRunning }
         isBusy = true
         defer { isBusy = false }
-        try await runner.startTurn(context: context)
+        if let client = appServerClient, let threadId = currentThreadId {
+            let turnId = try await client.sendTurnStart(threadId: threadId, contextText: context)
+            currentTurnId = turnId
+        }
     }
 
     func interrupt() async throws {
         guard isBusy else { return }
-        try await runner.interrupt()
+        await handleSleepSignal()
+    }
+
+    // MARK: - AppServerClientDelegate
+
+    func didReceiveOutputDelta(_ event: OutputDeltaEvent) async {
+        let redacted = RedactionFilter.apply(event.delta)
+        try? await store.appendLog(
+            agentId: agentId,
+            runId: currentRunId,
+            stream: .output,
+            level: .info,
+            payload: redacted
+        )
+    }
+
+    func didReceiveApprovalRequest(_ event: RequestApprovalEvent) async {
+        let triggerKind: ApprovalTriggerKind = event.type == "fileChange"
+            ? .fileChange
+            : .commandExecution
+
+        let approval = ApprovalRequest(
+            id: UUID(),
+            agentId: agentId,
+            kind: .other,
+            payload: event.command ?? event.filePath ?? "",
+            status: .pending,
+            triggerKind: triggerKind,
+            toolName: nil,
+            decidedByKind: nil,
+            decidedById: nil,
+            decidedAt: nil,
+            decisionNote: nil,
+            createdAt: Date()
+        )
+        try? await store.insertApprovalRequest(approval)
+    }
+
+    func didReceiveTokenUsageUpdated(_ event: TokenUsageUpdatedEvent) async {
+        let snapshot = event.tokenUsage
+        lastKnownCumulativeUsage = snapshot
+
+        try? await store.upsertTokenUsage(
+            runId: currentRunId,
+            inputTokens: snapshot.inputTokens,
+            outputTokens: snapshot.outputTokens,
+            cachedInputTokens: snapshot.cachedInputTokens,
+            partial: false
+        )
+    }
+
+    func didReceiveTurnCompleted(_ event: TurnCompletedEvent) async {
+        if let usage = event.usage {
+            try? await store.upsertTokenUsage(
+                runId: currentRunId,
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+                cachedInputTokens: usage.cachedInputTokens,
+                partial: false
+            )
+        } else if let last = lastKnownCumulativeUsage {
+            try? await store.upsertTokenUsage(
+                runId: currentRunId,
+                inputTokens: last.inputTokens,
+                outputTokens: last.outputTokens,
+                cachedInputTokens: last.cachedInputTokens,
+                partial: false
+            )
+        }
+
+        lastKnownCumulativeUsage = nil
+        currentTurnId = nil
+        isBusy = false
+    }
+
+    func didReceiveRateLimitsUpdated(_ event: RateLimitsUpdatedEvent) async {
+        let limits = event.rateLimits
+        guard limits.isOverThreshold else { return }
+
+        try? await store.appendLog(
+            agentId: agentId,
+            runId: currentRunId,
+            stream: .system,
+            level: .warn,
+            payload: "ChatGPT rate limit 임박 (usedPercent: \(limits.primary.usedPercent)%)"
+        )
+    }
+
+    func didDetectCollabToolCall() async {
+        try? await store.appendLog(
+            agentId: agentId,
+            runId: currentRunId,
+            stream: .system,
+            level: .warn,
+            payload: "Codex 내장 subagent 감지. MVP 미지원, 로그만 기록."
+        )
+    }
+
+    func didReceiveLoginAuthUrl(_ url: String) async {}
+    func didCompleteLogin() async {}
+
+    // MARK: - SleepWatcher
+    func handleSleepSignal() async {
+        if let last = lastKnownCumulativeUsage {
+            try? await store.upsertTokenUsage(
+                runId: currentRunId,
+                inputTokens: last.inputTokens,
+                outputTokens: last.outputTokens,
+                cachedInputTokens: last.cachedInputTokens,
+                partial: true
+            )
+        }
+
+        if let client = appServerClient,
+           let threadId = currentThreadId,
+           let turnId = currentTurnId {
+            try? await client.sendTurnInterrupt(threadId: threadId, turnId: turnId)
+        }
     }
 }

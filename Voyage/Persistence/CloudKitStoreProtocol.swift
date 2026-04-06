@@ -38,11 +38,14 @@ protocol CloudKitStoreProtocol {
     func fetchPendingApprovalRequests(agentId: UUID) async throws -> [ApprovalRequest]
 
     // MARK: - ActivityLog
-    func appendLog(_ log: ActivityLog) async throws
+    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String) async throws
     func fetchRecentLogs(agentId: UUID, limit: Int) async throws -> [ActivityLog]
 
     // MARK: - TokenUsage
-    func upsertTokenUsage(_ usage: TokenUsage) async throws
+    func upsertTokenUsage(runId: String, inputTokens: Int, outputTokens: Int, cachedInputTokens: Int, partial: Bool) async throws
+
+    // MARK: - Agent (full update)
+    func updateAgent(_ agent: VoyageAgent) async throws
 
     // MARK: - AgentSession
     func save(_ session: AgentSession) async throws

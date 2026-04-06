@@ -75,8 +75,14 @@ final class CloudKitStore: CloudKitStoreProtocol {
         return try await fetchAll(query: query, transform: ApprovalRequest.init(record:))
     }
 
+    // MARK: - Agent (full update)
+    func updateAgent(_ agent: VoyageAgent) async throws { try await saveRecord(agent.toCKRecord()) }
+
     // MARK: - ActivityLog
-    func appendLog(_ log: ActivityLog) async throws { try await saveRecord(log.toCKRecord()) }
+    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String) async throws {
+        let log = ActivityLog(id: UUID(), agentId: agentId, runId: runId, stream: stream, level: level, redactedPayload: payload, summary: nil, createdAt: Date())
+        try await saveRecord(log.toCKRecord())
+    }
     func fetchRecentLogs(agentId: UUID, limit: Int) async throws -> [ActivityLog] {
         let query = CKQuery(recordType: ActivityLog.recordType, predicate: NSPredicate(format: "agentId == %@", agentId.uuidString))
         query.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
@@ -84,11 +90,28 @@ final class CloudKitStore: CloudKitStoreProtocol {
     }
 
     // MARK: - TokenUsage
-    func upsertTokenUsage(_ usage: TokenUsage) async throws {
-        let predicate = NSPredicate(format: "agentId == %@ AND runId == %@", usage.agentId.uuidString, usage.runId)
+    func upsertTokenUsage(runId: String, inputTokens: Int, outputTokens: Int, cachedInputTokens: Int, partial: Bool) async throws {
+        let predicate = NSPredicate(format: "runId == %@", runId)
         let query = CKQuery(recordType: TokenUsage.recordType, predicate: predicate)
         let existing = try await fetchAll(query: query, resultsLimit: 1, transform: { $0 })
-        let record = existing.first.map { usage.toCKRecord(existingRecord: $0) } ?? usage.toCKRecord()
+        let record: CKRecord
+        if let existingRecord = existing.first {
+            existingRecord["inputTokens"] = inputTokens
+            existingRecord["outputTokens"] = outputTokens
+            existingRecord["cachedInputTokens"] = cachedInputTokens
+            existingRecord["partial"] = partial ? 1 : 0
+            existingRecord["recordedAt"] = Date()
+            record = existingRecord
+        } else {
+            let newRecord = CKRecord(recordType: TokenUsage.recordType, recordID: CKRecord.ID(recordName: runId))
+            newRecord["runId"] = runId
+            newRecord["inputTokens"] = inputTokens
+            newRecord["outputTokens"] = outputTokens
+            newRecord["cachedInputTokens"] = cachedInputTokens
+            newRecord["partial"] = partial ? 1 : 0
+            newRecord["recordedAt"] = Date()
+            record = newRecord
+        }
         try await saveRecord(record)
     }
 
