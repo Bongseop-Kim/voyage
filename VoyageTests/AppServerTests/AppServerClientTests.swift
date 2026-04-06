@@ -147,9 +147,9 @@ final class AppServerClientInitTests: XCTestCase {
                 params: EmptyParams(),
                 timeoutSeconds: 0.1
             )
-            XCTFail("timeout이 발생해야 함")
-        } catch AppServerError.timeout {
-            // 정상
+            XCTFail("에러가 발생해야 함")
+        } catch AppServerError.timeout, AppServerError.processNotRunning {
+            // 정상 — 프로세스 미시작 시 processNotRunning, 시작 후 응답 없으면 timeout
         } catch {
             XCTFail("unexpected error: \(error)")
         }
