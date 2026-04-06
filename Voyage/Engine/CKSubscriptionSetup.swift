@@ -26,6 +26,11 @@ enum CKSubscriptionSetup {
         return subscription
     }
 
+    /// 앱 최초 실행 시 1회 호출한다. iCloud.ai.voyage 컨테이너를 사용한다.
+    static func registerDefault() async throws {
+        try await register(in: CKContainer(identifier: "iCloud.ai.voyage"))
+    }
+
     /// 앱 최초 실행 시 1회 호출한다.
     static func register(in container: CKContainer) async throws {
         let db = container.privateCloudDatabase

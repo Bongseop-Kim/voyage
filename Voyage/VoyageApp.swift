@@ -1,5 +1,4 @@
 import SwiftUI
-import CloudKit
 
 @main
 struct VoyageApp: App {
@@ -52,8 +51,7 @@ final class AppState: ObservableObject {
 
         // 3. CKSubscription 등록 (ApprovalRequest INSERT 시 iPhone push)
         do {
-            let container = CKContainer(identifier: "iCloud.ai.voyage")
-            try await CKSubscriptionSetup.register(in: container)
+            try await CKSubscriptionSetup.registerDefault()
         } catch {
             print("[Voyage] CKSubscription 등록 실패: \(error.localizedDescription)")
         }
