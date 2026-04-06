@@ -26,6 +26,11 @@ actor AgentActor: AppServerClientDelegate {
     private var currentTurnId: String?
     private var currentRunId: String = UUID().uuidString
 
+    // MARK: - Budget
+    private var budgetPolicy: BudgetPolicy?
+    private var accumulatedInputTokens: Int = 0
+    private var accumulatedOutputTokens: Int = 0
+
     // MARK: - Init
     init(agentId: UUID, store: any CloudKitStoreProtocol) {
         self.agentId = agentId
@@ -39,6 +44,10 @@ actor AgentActor: AppServerClientDelegate {
     func setCurrentTurn(threadId: String, turnId: String) {
         self.currentThreadId = threadId
         self.currentTurnId = turnId
+    }
+
+    func setBudgetPolicy(_ policy: BudgetPolicy) {
+        self.budgetPolicy = policy
     }
 
     // MARK: - HeartbeatScheduler compat methods
@@ -95,6 +104,15 @@ actor AgentActor: AppServerClientDelegate {
 
     func didReceiveTokenUsageUpdated(_ event: TokenUsageUpdatedEvent) async {
         let snapshot = event.tokenUsage
+
+        // Calculate delta from last known cumulative usage
+        let deltaInput = max(0, snapshot.inputTokens - (lastKnownCumulativeUsage?.inputTokens ?? 0))
+        let deltaOutput = max(0, snapshot.outputTokens - (lastKnownCumulativeUsage?.outputTokens ?? 0))
+
+        // Accumulate session totals
+        accumulatedInputTokens += deltaInput
+        accumulatedOutputTokens += deltaOutput
+
         lastKnownCumulativeUsage = snapshot
 
         try? await store.upsertTokenUsage(
@@ -104,6 +122,16 @@ actor AgentActor: AppServerClientDelegate {
             cachedInputTokens: snapshot.cachedInputTokens,
             partial: false
         )
+
+        // BudgetPolicy hard stop check
+        if let policy = budgetPolicy,
+           policy.hardStopEnabled,
+           (accumulatedInputTokens + accumulatedOutputTokens) >= policy.limitTokens,
+           let client = appServerClient,
+           let threadId = currentThreadId,
+           let turnId = currentTurnId {
+            try? await client.sendTurnInterrupt(threadId: threadId, turnId: turnId)
+        }
     }
 
     func didReceiveTurnCompleted(_ event: TurnCompletedEvent) async {
@@ -128,6 +156,8 @@ actor AgentActor: AppServerClientDelegate {
         lastKnownCumulativeUsage = nil
         currentTurnId = nil
         isBusy = false
+        accumulatedInputTokens = 0
+        accumulatedOutputTokens = 0
     }
 
     func didReceiveRateLimitsUpdated(_ event: RateLimitsUpdatedEvent) async {

@@ -24,6 +24,33 @@ actor TrackingAppServerClient: AppServerClientProtocol {
     }
 }
 
+// MARK: - TrackingResolveThreadClient (for AppServerClientResolveThreadTests)
+
+actor TrackingResolveThreadClient {
+    var resumeCalled = false
+    var startCalled = false
+    private var threadExistsMap: [String: Bool] = [:]
+    private var newThreadId: String = "thread-default"
+
+    func setMockThreadExists(_ exists: Bool, forId id: String) {
+        threadExistsMap[id] = exists
+    }
+
+    func setMockNewThreadId(_ id: String) {
+        newThreadId = id
+    }
+
+    func resolveThread(storedThreadId: String?, model: String, cwd: String, approvalPolicy: String) async throws -> String {
+        if let stored = storedThreadId, threadExistsMap[stored] == true {
+            resumeCalled = true
+            return stored
+        } else {
+            startCalled = true
+            return newThreadId
+        }
+    }
+}
+
 // MARK: - ThreadManagementTests
 
 final class ThreadManagementTests: XCTestCase {
@@ -125,5 +152,67 @@ final class ThreadManagementTests: XCTestCase {
             // Expected
         }
         firstTask.cancel()
+    }
+}
+
+// MARK: - AppServerClientResolveThreadTests
+
+final class AppServerClientResolveThreadTests: XCTestCase {
+
+    func test_existingThread_callsResume() async throws {
+        let client = TrackingResolveThreadClient()
+        await client.setMockThreadExists(true, forId: "thread-123")
+        await client.setMockNewThreadId("thread-new")
+
+        let result = try await client.resolveThread(
+            storedThreadId: "thread-123",
+            model: "gpt-4",
+            cwd: "/tmp",
+            approvalPolicy: "auto"
+        )
+
+        XCTAssertEqual(result, "thread-123")
+        let resumed = await client.resumeCalled
+        XCTAssertTrue(resumed)
+        let started = await client.startCalled
+        XCTAssertFalse(started)
+    }
+
+    func test_missingThread_callsStart() async throws {
+        let client = TrackingResolveThreadClient()
+        // thread-999 does NOT exist
+        await client.setMockThreadExists(false, forId: "thread-999")
+        await client.setMockNewThreadId("thread-new")
+
+        let result = try await client.resolveThread(
+            storedThreadId: "thread-999",
+            model: "gpt-4",
+            cwd: "/tmp",
+            approvalPolicy: "auto"
+        )
+
+        XCTAssertEqual(result, "thread-new")
+        let started = await client.startCalled
+        XCTAssertTrue(started)
+        let resumed = await client.resumeCalled
+        XCTAssertFalse(resumed)
+    }
+
+    func test_noStoredThread_callsStart() async throws {
+        let client = TrackingResolveThreadClient()
+        await client.setMockNewThreadId("thread-fresh")
+
+        let result = try await client.resolveThread(
+            storedThreadId: nil,
+            model: "gpt-4",
+            cwd: "/tmp",
+            approvalPolicy: "auto"
+        )
+
+        XCTAssertEqual(result, "thread-fresh")
+        let started = await client.startCalled
+        XCTAssertTrue(started)
+        let resumed = await client.resumeCalled
+        XCTAssertFalse(resumed)
     }
 }

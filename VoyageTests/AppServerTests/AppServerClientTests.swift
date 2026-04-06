@@ -136,6 +136,24 @@ final class AppServerClientInitTests: XCTestCase {
         let client = AppServerClient(executablePath: "/custom/path", arguments: ["--flag"])
         XCTAssertNotNil(client)
     }
+
+    func test_sendWithTimeout_throwsOnTimeout() async throws {
+        let client = AppServerClient(executablePath: "/bin/cat", arguments: [])
+        await client.setDelegate(MockAppServerClientDelegate())
+
+        do {
+            _ = try await client.sendRaw(
+                method: "account/read",
+                params: EmptyParams(),
+                timeoutSeconds: 0.1
+            )
+            XCTFail("timeout이 발생해야 함")
+        } catch AppServerError.timeout {
+            // 정상
+        } catch {
+            XCTFail("unexpected error: \(error)")
+        }
+    }
 }
 
 // MARK: - CodexEventRouterTests (routing)

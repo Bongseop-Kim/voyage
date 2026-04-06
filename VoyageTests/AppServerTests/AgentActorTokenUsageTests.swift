@@ -36,6 +36,55 @@ final class AgentActorTokenUsageTests: XCTestCase {
         XCTAssertEqual(stored?.inputTokens, 200)
     }
 
+    func test_tokenUsageUpdated_calculatesCorrectDelta() async throws {
+        let (actor, store) = makeActor()
+
+        // First update: base cumulative values
+        let snapshot1 = CodexTokenSnapshot(inputTokens: 100, outputTokens: 50, cachedInputTokens: 10)
+        await actor.didReceiveTokenUsageUpdated(TokenUsageUpdatedEvent(tokenUsage: snapshot1))
+
+        // Verify upsert is called with cumulative values (not delta)
+        let last1 = await store.lastTokenUsageUpserted
+        XCTAssertEqual(last1?.inputTokens, 100)
+        XCTAssertEqual(last1?.outputTokens, 50)
+
+        // Second update: higher cumulative values (delta = 60 input, 30 output)
+        let snapshot2 = CodexTokenSnapshot(inputTokens: 160, outputTokens: 80, cachedInputTokens: 20)
+        await actor.didReceiveTokenUsageUpdated(TokenUsageUpdatedEvent(tokenUsage: snapshot2))
+
+        // Verify upsert is still called with cumulative values (not delta)
+        let last2 = await store.lastTokenUsageUpserted
+        XCTAssertEqual(last2?.inputTokens, 160)
+        XCTAssertEqual(last2?.outputTokens, 80)
+
+        // Verify count: 2 calls total
+        let count = await store.tokenUsageUpsertCount
+        XCTAssertEqual(count, 2)
+
+        // Verify budget hard stop is triggered when accumulated tokens reach policy limit
+        let client = TrackingAppServerClient()
+        await actor.setClient(client)
+        await actor.setCurrentTurn(threadId: "thread-1", turnId: "turn-1")
+
+        // accumulated so far = 160+80 = 240 tokens; set policy limit to 200 (already exceeded)
+        let policy = BudgetPolicy(
+            id: UUID(), agentId: UUID(),
+            windowKind: .monthly,
+            limitTokens: 200,
+            warnPercent: 80,
+            hardStopEnabled: true,
+            maxTokensPerRun: nil
+        )
+        await actor.setBudgetPolicy(policy)
+
+        // Next update: any new tokens should trigger hard stop since accumulated >= limitTokens
+        let snapshot3 = CodexTokenSnapshot(inputTokens: 161, outputTokens: 81, cachedInputTokens: 20)
+        await actor.didReceiveTokenUsageUpdated(TokenUsageUpdatedEvent(tokenUsage: snapshot3))
+
+        let interruptCalled = await client.sendTurnInterruptCalled
+        XCTAssertTrue(interruptCalled, "BudgetPolicy hard stop should have triggered sendTurnInterrupt")
+    }
+
     // MARK: - didReceiveTurnCompleted with usage
 
     func test_didReceiveTurnCompleted_withUsage_upsertsFinalTokens() async {
