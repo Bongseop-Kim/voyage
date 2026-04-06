@@ -5,11 +5,26 @@ import Combine
 struct VoyageApp: App {
 
     @StateObject private var appState = AppState()
+    @StateObject private var storeVM = CloudKitStoreViewModel()
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(appState)
+                .environmentObject(storeVM)
+        }
+        .commands {
+            #if DEBUG
+            CommandMenu("Debug") {
+                Button("승인 요청 시뮬레이션") {
+                    // Codex approval 단독 테스트 — 스펙 "방법 A: Mac 앱 Debug 메뉴"
+                    NotificationCenter.default.post(
+                        name: .simulateApprovalRequest, object: nil
+                    )
+                }
+                .keyboardShortcut("a", modifiers: [.command, .shift])
+            }
+            #endif
         }
     }
 }
@@ -25,6 +40,15 @@ final class AppState: ObservableObject {
     let hookInstaller: HookInstaller
 
     init() {
+        #if DEBUG
+        // 테스트 환경에서는 CloudKit 초기화 건너뜀 (entitlements 없어 CKContainer가 crash)
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            hookServer = HookServer(store: PreviewCloudKitStore())
+            hookInstaller = HookInstaller()
+            return
+        }
+        #endif
+
         let store = CloudKitStore.shared
         hookServer = HookServer(store: store)
         hookInstaller = HookInstaller()
@@ -60,3 +84,9 @@ final class AppState: ObservableObject {
         }
     }
 }
+
+#if DEBUG
+extension Notification.Name {
+    static let simulateApprovalRequest = Notification.Name("simulateApprovalRequest")
+}
+#endif
