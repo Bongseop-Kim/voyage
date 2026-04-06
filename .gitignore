@@ -85,3 +85,4 @@ GoogleService-Info.plist
 # ===========================
 *.log
 *.tmp
+.claude
