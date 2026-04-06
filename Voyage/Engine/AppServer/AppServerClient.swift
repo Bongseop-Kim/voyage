@@ -124,41 +124,39 @@ actor AppServerClient: AppServerClientProtocol {
         params: P,
         timeoutSeconds: Double = 30
     ) async throws -> JSONRPCMessage {
+        guard inputPipe != nil else { throw AppServerError.processNotRunning }
+
         requestIdCounter += 1
         let requestId = "req-\(requestIdCounter)"
 
-        return try await withThrowingTaskGroup(of: JSONRPCMessage.self) { group in
-            group.addTask {
-                return try await withCheckedThrowingContinuation { continuation in
-                    Task {
-                        await self.registerContinuation(id: requestId, continuation: continuation)
-                        // Write to stdin after registering continuation
-                        if let inputPipe = await self.inputPipe {
-                            let request = JSONRPCRequest(id: requestId, method: method, params: params)
-                            if var jsonData = try? JSONEncoder().encode(request),
-                               let newline = "\n".data(using: .utf8) {
-                                jsonData.append(newline)
-                                inputPipe.fileHandleForWriting.write(jsonData)
-                            }
-                        }
-                    }
-                }
-            }
-
-            group.addTask {
-                try await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
-                await self.removeContinuation(id: requestId)
-                throw AppServerError.timeout
-            }
-
-            let result = try await group.next()!
-            group.cancelAll()
-            return result
+        // Encode request upfront so encoding errors surface immediately
+        let request = JSONRPCRequest(id: requestId, method: method, params: params)
+        guard var jsonData = try? JSONEncoder().encode(request),
+              let newline = "\n".data(using: .utf8) else {
+            throw AppServerError.decodingError("요청 인코딩 실패: \(method)")
         }
-    }
+        jsonData.append(newline)
 
-    private func registerContinuation(id: String, continuation: CheckedContinuation<JSONRPCMessage, Error>) {
-        pendingRequests[id] = continuation
+        // Start timeout task before suspending so it races the response
+        let timeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+            await self?.removeContinuation(id: requestId)
+        }
+
+        // withCheckedThrowingContinuation called directly on the actor — the closure body
+        // runs synchronously on the actor before the suspension point, so
+        // pendingRequests is populated and stdin is written before any response can arrive.
+        do {
+            let result = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<JSONRPCMessage, Error>) in
+                pendingRequests[requestId] = continuation
+                inputPipe?.fileHandleForWriting.write(jsonData)
+            }
+            timeoutTask.cancel()
+            return result
+        } catch {
+            timeoutTask.cancel()
+            throw error
+        }
     }
 
     private func removeContinuation(id: String) {

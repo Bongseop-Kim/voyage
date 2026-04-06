@@ -55,11 +55,20 @@ actor AgentActor: AppServerClientDelegate {
     func startTurn(context: String) async throws {
         guard !isBusy else { throw AgentActorError.turnAlreadyRunning }
         isBusy = true
-        defer { isBusy = false }
-        if let client = appServerClient, let threadId = currentThreadId {
-            let turnId = try await client.sendTurnStart(threadId: threadId, contextText: context)
-            currentTurnId = turnId
+        do {
+            if let client = appServerClient as? any AppServerClientProtocol,
+               let threadId = currentThreadId {
+                let turnId = try await client.sendTurnStart(threadId: threadId, contextText: context)
+                currentTurnId = turnId
+            } else {
+                // No client or no thread — turn not actually dispatched, release lock
+                isBusy = false
+            }
+        } catch {
+            isBusy = false
+            throw error
         }
+        // isBusy stays true until didReceiveTurnCompleted fires
     }
 
     func interrupt() async throws {
