@@ -38,6 +38,7 @@ final class WriteQueueTests: XCTestCase {
         for _ in 0..<100 {
             await queue.enqueue(CKRecord(recordType: "Agent", recordID: CKRecord.ID(recordName: UUID().uuidString)))
         }
-        XCTAssertEqual(await queue.count, 100)
+        let count = await queue.count
+        XCTAssertEqual(count, 100)
     }
 }
