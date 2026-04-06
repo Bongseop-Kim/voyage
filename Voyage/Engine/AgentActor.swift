@@ -6,7 +6,7 @@ enum AgentActorError: Error, Equatable {
 }
 
 
-actor AgentActor: AppServerClientDelegate {
+actor AgentActor: AppServerClientDelegate, AgentActorProtocol {
 
     // MARK: - HeartbeatScheduler compatibility
     private(set) var isBusy: Bool = false
@@ -21,6 +21,9 @@ actor AgentActor: AppServerClientDelegate {
     private var currentThreadId: String?
     private var currentTurnId: String?
     private var currentRunId: String = UUID().uuidString
+
+    // MARK: - OutputDelta Buffer
+    private let outputDeltaBuffer = OutputDeltaBuffer()
 
     // MARK: - Budget
     private var budgetPolicy: BudgetPolicy?
@@ -84,6 +87,7 @@ actor AgentActor: AppServerClientDelegate {
             payload: redacted,
             summary: nil
         )
+        outputDeltaBuffer.append(event.delta)
     }
 
     func didReceiveApprovalRequest(_ event: RequestApprovalEvent) async {
@@ -159,6 +163,19 @@ actor AgentActor: AppServerClientDelegate {
             )
         }
 
+        // HeartbeatRunSummary: 마지막 500자를 summary로 저장
+        let summary = outputDeltaBuffer.extractSummary()
+        if !summary.isEmpty {
+            try? await store.appendLog(
+                agentId: agentId,
+                runId: currentRunId,
+                stream: .output,
+                level: .info,
+                payload: "",
+                summary: summary
+            )
+        }
+
         lastKnownCumulativeUsage = nil
         currentTurnId = nil
         isBusy = false
@@ -193,6 +210,11 @@ actor AgentActor: AppServerClientDelegate {
 
     func didReceiveLoginAuthUrl(_ url: String) async {}
     func didCompleteLogin() async {}
+
+    // MARK: - AgentActorProtocol
+    func interruptForSleep(partialUsage: TokenUsage?) async {
+        await handleSleepSignal()
+    }
 
     // MARK: - SleepWatcher
     func handleSleepSignal() async {

@@ -26,6 +26,8 @@ protocol CloudKitStoreProtocol {
     func fetchTasks(projectId: UUID) async throws -> [VoyageTask]
 
     // MARK: - ApprovalRequest
+    /// ApprovalRequest의 현재 결정을 1회 조회한다. pending이면 nil 반환.
+    func fetchApprovalDecision(requestId: UUID) async -> ApprovalDecision?
     func insertApprovalRequest(_ request: ApprovalRequest) async throws
     @discardableResult
     func insertApprovalRequest(agentId: UUID, runId: String, kind: ApprovalKind,

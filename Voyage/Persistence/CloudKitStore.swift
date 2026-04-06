@@ -5,10 +5,12 @@ final class CloudKitStore: CloudKitStoreProtocol {
 
     private let container: CKContainer
     private var db: CKDatabase { container.privateCloudDatabase }
-    private let writeQueue = WriteQueue()
+    private let writeQueue: WriteQueue
 
     init(containerIdentifier: String = "iCloud.ai.voyage") {
-        self.container = CKContainer(identifier: containerIdentifier)
+        let container = CKContainer(identifier: containerIdentifier)
+        self.container = container
+        self.writeQueue = WriteQueue(db: container.privateCloudDatabase)
     }
 
     // MARK: - Project
@@ -61,6 +63,21 @@ final class CloudKitStore: CloudKitStoreProtocol {
     }
 
     // MARK: - ApprovalRequest
+    func fetchApprovalDecision(requestId: UUID) async -> ApprovalDecision? {
+        guard let record = try? await db.record(for: CKRecord.ID(recordName: requestId.uuidString)),
+              let statusRaw = record["status"] as? String,
+              let status = ApprovalStatus(rawValue: statusRaw) else {
+            return nil
+        }
+        switch status {
+        case .approved: return .approved
+        case .rejected:
+            let reason = record["rejectReason"] as? String ?? ""
+            return .rejected(reason: reason)
+        case .pending: return nil
+        }
+    }
+
     func insertApprovalRequest(_ request: ApprovalRequest) async throws { try await saveRecord(request.toCKRecord()) }
 
     @discardableResult
@@ -174,6 +191,35 @@ final class CloudKitStore: CloudKitStoreProtocol {
         return try await fetchAll(query: query, transform: AgentInstructionsBundle.init(record:)).first
     }
 
+    // MARK: - TokenUsage with retry
+    func saveTokenUsageWithRetry(
+        _ usage: TokenUsage,
+        onAttempt: (() -> Void)? = nil,
+        maxRetries: Int = 3
+    ) async throws {
+        var lastError: Error?
+        for attempt in 1...maxRetries {
+            onAttempt?()
+            do {
+                try await upsertTokenUsage(
+                    runId: usage.runId,
+                    inputTokens: usage.inputTokens,
+                    outputTokens: usage.outputTokens,
+                    cachedInputTokens: usage.cachedInputTokens,
+                    partial: usage.partial
+                )
+                return
+            } catch {
+                lastError = error
+                if attempt < maxRetries {
+                    let delay = UInt64(pow(2.0, Double(attempt - 1))) * 1_000_000_000
+                    try? await Task.sleep(nanoseconds: delay)
+                }
+            }
+        }
+        throw lastError!
+    }
+
     // MARK: - Private Helpers
     private func saveRecord(_ record: CKRecord) async throws {
         do {
@@ -203,5 +249,47 @@ final class CloudKitStore: CloudKitStoreProtocol {
             cursor = nextCursor
         } while cursor != nil && results.count < resultsLimit
         return results
+    }
+}
+
+// MARK: - CKAccountStatusMonitor
+
+/// CKAccountStatus 변경을 감지해 WriteQueueProtocol을 재시도 트리거한다.
+final class CKAccountStatusMonitor {
+
+    private let writeQueue: any WriteQueueProtocol
+    private var observer: NSObjectProtocol?
+
+    init(writeQueue: any WriteQueueProtocol) {
+        self.writeQueue = writeQueue
+    }
+
+    func startObserving(container: CKContainer) {
+        observer = NotificationCenter.default.addObserver(
+            forName: .CKAccountChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task {
+                let status = try? await container.accountStatus()
+                if status == .available {
+                    await self?.writeQueue.retryAll()
+                }
+            }
+        }
+    }
+
+    func stopObserving() {
+        if let obs = observer {
+            NotificationCenter.default.removeObserver(obs)
+            observer = nil
+        }
+    }
+
+    /// 테스트 전용: accountStatus 변경을 직접 처리한다.
+    func handleAccountStatusChange(to status: CKAccountStatus) async {
+        if status == .available {
+            await writeQueue.retryAll()
+        }
     }
 }

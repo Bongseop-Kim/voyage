@@ -58,6 +58,7 @@ actor MockCloudKitStore: CloudKitStoreProtocol {
     func waitForApprovalDecision(id: UUID, timeout: TimeInterval) async throws -> ApprovalStatus {
         return .approved
     }
+    func fetchApprovalDecision(requestId: UUID) async -> ApprovalDecision? { nil }
     func updateAgent(_ agent: VoyageAgent) async throws {}
     func save(_ project: VoyageProject) async throws {}
     func fetchProject(id: UUID) async throws -> VoyageProject? { nil }

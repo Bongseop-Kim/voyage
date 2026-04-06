@@ -69,6 +69,26 @@ actor HeartbeatScheduler {
         try await actor.startTurn(context: prompt)
     }
 
+    // MARK: - SleepWatcher 연결
+
+    /// SleepWatcher를 초기화하고 모든 AgentActor에 sleep 인터럽트를 연결한다.
+    func setupSleepWatcher(_ watcher: SleepWatcher) {
+        watcher.startObserving(
+            onSleep: { [weak self] in
+                Task { await self?.handleSystemSleep() }
+            },
+            onWake: {
+                // Wake 시 자동 재개 없음 — iPhone 수동 Resume 대기
+            }
+        )
+    }
+
+    private func handleSystemSleep() async {
+        for actor in agents.values {
+            await actor.interruptForSleep(partialUsage: nil)
+        }
+    }
+
     private func startScheduleLoop(for agentId: UUID, actor: AgentActor) {
         let task = Task { [contextBuilder, contextProvider] in
             while !Task.isCancelled {

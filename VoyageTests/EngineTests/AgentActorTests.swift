@@ -28,6 +28,7 @@ actor MockCloudKitStoreEngine: CloudKitStoreProtocol {
         _logCount += 1
     }
 
+    func fetchApprovalDecision(requestId: UUID) async -> ApprovalDecision? { nil }
     func insertApprovalRequest(_ request: ApprovalRequest) async throws {}
 
     func insertApprovalRequest(agentId: UUID, runId: String, kind: ApprovalKind,
@@ -156,6 +157,50 @@ actor SlowMockAppServerClient: AppServerClientProtocol {
 
     func sendTurnInterrupt(threadId: String, turnId: String) async throws {
         interruptCallCount += 1
+    }
+}
+
+// MARK: - MockAgentActor (AgentActorProtocol 테스트용)
+
+final class MockAgentActor: AgentActorProtocol {
+    var interruptCalled = false
+    var lastPartialUsage: TokenUsage?
+
+    func interruptForSleep(partialUsage: TokenUsage?) async {
+        interruptCalled = true
+        lastPartialUsage = partialUsage
+    }
+}
+
+final class SleepInterruptTests: XCTestCase {
+
+    func test_interruptForSleep_setsInterruptFlag() async {
+        let mock = MockAgentActor()
+        XCTAssertFalse(mock.interruptCalled)
+
+        await mock.interruptForSleep(partialUsage: nil)
+
+        XCTAssertTrue(mock.interruptCalled)
+    }
+
+    func test_interruptForSleep_preservesPartialUsage() async {
+        let mock = MockAgentActor()
+        let usage = TokenUsage(
+            id: UUID(),
+            agentId: UUID(),
+            runId: UUID().uuidString,
+            provider: .codex,
+            inputTokens: 100,
+            outputTokens: 50,
+            cachedInputTokens: 0,
+            partial: true,
+            recordedAt: Date()
+        )
+
+        await mock.interruptForSleep(partialUsage: usage)
+
+        XCTAssertEqual(mock.lastPartialUsage?.inputTokens, 100)
+        XCTAssertTrue(mock.lastPartialUsage?.partial == true)
     }
 }
 

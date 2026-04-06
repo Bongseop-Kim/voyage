@@ -43,6 +43,8 @@ actor MockStoreV4: CloudKitStoreProtocol {
         return .approved
     }
 
+    func fetchApprovalDecision(requestId: UUID) async -> ApprovalDecision? { nil }
+
     // MARK: Existing protocol stubs
     func upsertTokenUsage(runId: String, inputTokens: Int, outputTokens: Int,
                           cachedInputTokens: Int, partial: Bool) async throws {}

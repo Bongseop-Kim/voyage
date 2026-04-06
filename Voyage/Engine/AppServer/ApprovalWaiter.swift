@@ -1,29 +1,27 @@
 // Voyage/Engine/AppServer/ApprovalWaiter.swift
 import Foundation
 
-enum ApprovalDecision: String, Equatable {
+/// Codex CLI hook 승인/거절 결정 (로컬 continuation 기반).
+enum HookApprovalDecision: String, Equatable {
     case accept
     case decline
 }
 
-actor ApprovalWaiter {
+/// Codex CLI hook approval을 기다리는 actor.
+actor HookApprovalWaiter {
 
-    private var pendingDecisions: [String: CheckedContinuation<ApprovalDecision, Never>] = [:]
+    private var pendingDecisions: [String: CheckedContinuation<HookApprovalDecision, Never>] = [:]
 
     func waitForDecision(
         approvalId: String,
         timeoutSeconds: Double = 86400
-    ) async -> ApprovalDecision {
-        // Start timeout task before suspending so it can cancel us
+    ) async -> HookApprovalDecision {
         let timeoutTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
             await self?.timeoutDecision(id: approvalId)
         }
 
-        // withCheckedContinuation called directly on the actor — the closure body
-        // runs synchronously on the actor before the suspension point, so
-        // pendingDecisions is populated before any response can arrive.
-        let decision = await withCheckedContinuation { (continuation: CheckedContinuation<ApprovalDecision, Never>) in
+        let decision = await withCheckedContinuation { (continuation: CheckedContinuation<HookApprovalDecision, Never>) in
             pendingDecisions[approvalId] = continuation
         }
 
@@ -31,7 +29,7 @@ actor ApprovalWaiter {
         return decision
     }
 
-    func resolveDecision(approvalId: String, decision: ApprovalDecision) {
+    func resolveDecision(approvalId: String, decision: HookApprovalDecision) {
         if let continuation = pendingDecisions.removeValue(forKey: approvalId) {
             continuation.resume(returning: decision)
         }

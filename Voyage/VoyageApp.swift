@@ -1,4 +1,5 @@
 import SwiftUI
+import CloudKit
 
 @main
 struct VoyageApp: App {
@@ -47,6 +48,14 @@ final class AppState: ObservableObject {
             print("[Voyage] HookServer 시작 완료 — 포트: \(port)")
         } catch {
             print("[Voyage] HookServer 시작 실패: \(error)")
+        }
+
+        // 3. CKSubscription 등록 (ApprovalRequest INSERT 시 iPhone push)
+        do {
+            let container = CKContainer(identifier: "iCloud.ai.voyage")
+            try await CKSubscriptionSetup.register(in: container)
+        } catch {
+            print("[Voyage] CKSubscription 등록 실패: \(error.localizedDescription)")
         }
     }
 }

@@ -1,10 +1,10 @@
 import XCTest
 @testable import Voyage
 
-final class ApprovalWaiterTests: XCTestCase {
+final class HookApprovalWaiterTests: XCTestCase {
 
     func test_resolveDecision_accept_returnsAccept() async {
-        let waiter = ApprovalWaiter()
+        let waiter = HookApprovalWaiter()
         let approvalId = "ap-001"
 
         let resultTask = Task {
@@ -19,7 +19,7 @@ final class ApprovalWaiterTests: XCTestCase {
     }
 
     func test_resolveDecision_decline_returnsDecline() async {
-        let waiter = ApprovalWaiter()
+        let waiter = HookApprovalWaiter()
         let approvalId = "ap-002"
 
         let resultTask = Task {
@@ -34,7 +34,7 @@ final class ApprovalWaiterTests: XCTestCase {
     }
 
     func test_timeout_returnsDecline() async {
-        let waiter = ApprovalWaiter()
+        let waiter = HookApprovalWaiter()
         let approvalId = "ap-timeout"
 
         let result = await waiter.waitForDecision(approvalId: approvalId, timeoutSeconds: 0.05)
@@ -42,14 +42,13 @@ final class ApprovalWaiterTests: XCTestCase {
     }
 
     func test_resolveDecision_unknownId_doesNotCrash() async {
-        let waiter = ApprovalWaiter()
-        // Resolving an ID that has no pending continuation should not crash
+        let waiter = HookApprovalWaiter()
         await waiter.resolveDecision(approvalId: "nonexistent-id", decision: .accept)
         XCTAssertTrue(true)
     }
 
     func test_multipleConcurrentWaiters_resolveIndependently() async {
-        let waiter = ApprovalWaiter()
+        let waiter = HookApprovalWaiter()
 
         let task1 = Task { await waiter.waitForDecision(approvalId: "id-1", timeoutSeconds: 5) }
         let task2 = Task { await waiter.waitForDecision(approvalId: "id-2", timeoutSeconds: 5) }
