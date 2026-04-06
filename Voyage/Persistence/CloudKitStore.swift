@@ -1,0 +1,139 @@
+import CloudKit
+
+final class CloudKitStore: CloudKitStoreProtocol {
+    private let container: CKContainer
+    private var db: CKDatabase { container.privateCloudDatabase }
+    private let writeQueue = WriteQueue()
+
+    init(containerIdentifier: String = "iCloud.ai.voyage") {
+        self.container = CKContainer(identifier: containerIdentifier)
+    }
+
+    // MARK: - Project
+    func save(_ project: VoyageProject) async throws { try await saveRecord(project.toCKRecord()) }
+    func fetchProject(id: UUID) async throws -> VoyageProject? {
+        let record = try await db.record(for: CKRecord.ID(recordName: id.uuidString))
+        return VoyageProject(record: record)
+    }
+    func fetchAllProjects() async throws -> [VoyageProject] {
+        let query = CKQuery(recordType: VoyageProject.recordType, predicate: NSPredicate(value: true))
+        return try await fetchAll(query: query, transform: VoyageProject.init(record:))
+    }
+
+    // MARK: - Agent
+    func save(_ agent: VoyageAgent) async throws { try await saveRecord(agent.toCKRecord()) }
+    func fetchAgent(id: UUID) async throws -> VoyageAgent? {
+        let record = try await db.record(for: CKRecord.ID(recordName: id.uuidString))
+        return VoyageAgent(record: record)
+    }
+    func fetchAgents(projectId: UUID) async throws -> [VoyageAgent] {
+        let query = CKQuery(recordType: VoyageAgent.recordType, predicate: NSPredicate(format: "projectId == %@", projectId.uuidString))
+        return try await fetchAll(query: query, transform: VoyageAgent.init(record:))
+    }
+    func updateAgentStatus(id: UUID, status: AgentStatus, pauseReason: PauseReason?) async throws {
+        let record = try await db.record(for: CKRecord.ID(recordName: id.uuidString))
+        record["status"] = status.rawValue
+        record["pauseReason"] = pauseReason?.rawValue
+        try await saveRecord(record)
+    }
+
+    // MARK: - BudgetPolicy
+    func save(_ policy: BudgetPolicy) async throws { try await saveRecord(policy.toCKRecord()) }
+    func fetchBudgetPolicy(agentId: UUID) async throws -> BudgetPolicy? {
+        let query = CKQuery(recordType: BudgetPolicy.recordType, predicate: NSPredicate(format: "agentId == %@", agentId.uuidString))
+        return try await fetchAll(query: query, transform: BudgetPolicy.init(record:)).first
+    }
+
+    // MARK: - BudgetIncident
+    func insert(_ incident: BudgetIncident) async throws { try await saveRecord(incident.toCKRecord()) }
+
+    // MARK: - Task
+    func save(_ task: VoyageTask) async throws { try await saveRecord(task.toCKRecord()) }
+    func fetchTask(id: UUID) async throws -> VoyageTask? {
+        let record = try await db.record(for: CKRecord.ID(recordName: id.uuidString))
+        return VoyageTask(record: record)
+    }
+    func fetchTasks(projectId: UUID) async throws -> [VoyageTask] {
+        let query = CKQuery(recordType: VoyageTask.recordType, predicate: NSPredicate(format: "projectId == %@", projectId.uuidString))
+        return try await fetchAll(query: query, transform: VoyageTask.init(record:))
+    }
+
+    // MARK: - ApprovalRequest
+    func insertApprovalRequest(_ request: ApprovalRequest) async throws { try await saveRecord(request.toCKRecord()) }
+    func updateApprovalRequest(id: UUID, status: ApprovalStatus, decidedByKind: DecidedByKind, decidedById: String?, decidedAt: Date, decisionNote: String?) async throws {
+        let record = try await db.record(for: CKRecord.ID(recordName: id.uuidString))
+        record["status"] = status.rawValue
+        record["decidedByKind"] = decidedByKind.rawValue
+        record["decidedById"] = decidedById
+        record["decidedAt"] = decidedAt
+        record["decisionNote"] = decisionNote
+        try await saveRecord(record)
+    }
+    func fetchPendingApprovalRequests(agentId: UUID) async throws -> [ApprovalRequest] {
+        let predicate = NSPredicate(format: "agentId == %@ AND status == 'pending'", agentId.uuidString)
+        let query = CKQuery(recordType: ApprovalRequest.recordType, predicate: predicate)
+        return try await fetchAll(query: query, transform: ApprovalRequest.init(record:))
+    }
+
+    // MARK: - ActivityLog
+    func appendLog(_ log: ActivityLog) async throws { try await saveRecord(log.toCKRecord()) }
+    func fetchRecentLogs(agentId: UUID, limit: Int) async throws -> [ActivityLog] {
+        let query = CKQuery(recordType: ActivityLog.recordType, predicate: NSPredicate(format: "agentId == %@", agentId.uuidString))
+        query.sortDescriptors = [NSSortDescriptor(key: "createdAt", ascending: false)]
+        return try await fetchAll(query: query, resultsLimit: limit, transform: ActivityLog.init(record:))
+    }
+
+    // MARK: - TokenUsage
+    func upsertTokenUsage(_ usage: TokenUsage) async throws {
+        let predicate = NSPredicate(format: "agentId == %@ AND runId == %@", usage.agentId.uuidString, usage.runId)
+        let query = CKQuery(recordType: TokenUsage.recordType, predicate: predicate)
+        let existing = try await fetchAll(query: query, resultsLimit: 1, transform: { $0 })
+        let record = existing.first.map { usage.toCKRecord(existingRecord: $0) } ?? usage.toCKRecord()
+        try await saveRecord(record)
+    }
+
+    // MARK: - AgentSession
+    func save(_ session: AgentSession) async throws { try await saveRecord(session.toCKRecord()) }
+    func fetchAgentSession(agentId: UUID) async throws -> AgentSession? {
+        let query = CKQuery(recordType: AgentSession.recordType, predicate: NSPredicate(format: "agentId == %@", agentId.uuidString))
+        return try await fetchAll(query: query, transform: AgentSession.init(record:)).first
+    }
+
+    // MARK: - AgentInstructionsBundle
+    func save(_ bundle: AgentInstructionsBundle) async throws { try await saveRecord(bundle.toCKRecord()) }
+    func fetchInstructionsBundle(agentId: UUID) async throws -> AgentInstructionsBundle? {
+        let query = CKQuery(recordType: AgentInstructionsBundle.recordType, predicate: NSPredicate(format: "agentId == %@", agentId.uuidString))
+        return try await fetchAll(query: query, transform: AgentInstructionsBundle.init(record:)).first
+    }
+
+    // MARK: - Private Helpers
+    private func saveRecord(_ record: CKRecord) async throws {
+        do {
+            try await db.save(record)
+        } catch {
+            await writeQueue.enqueue(record)
+            throw error
+        }
+    }
+
+    private func fetchAll<T>(
+        query: CKQuery,
+        resultsLimit: Int = CKQueryOperation.maximumResults,
+        transform: (CKRecord) -> T?
+    ) async throws -> [T] {
+        var results: [T] = []
+        var cursor: CKQueryOperation.Cursor? = nil
+        repeat {
+            let (matchResults, nextCursor) = cursor == nil
+                ? try await db.records(matching: query, resultsLimit: resultsLimit)
+                : try await db.records(continuingMatchFrom: cursor!)
+            for (_, result) in matchResults {
+                if let record = try? result.get(), let item = transform(record) {
+                    results.append(item)
+                }
+            }
+            cursor = nextCursor
+        } while cursor != nil && results.count < resultsLimit
+        return results
+    }
+}
