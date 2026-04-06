@@ -9,9 +9,11 @@ final class CloudKitAccountStatusTests: XCTestCase {
         let mockWriteQueue = MockWriteQueue()
         let monitor = CKAccountStatusMonitor(writeQueue: mockWriteQueue)
 
-        XCTAssertFalse(mockWriteQueue.retryAllCalled)
+        let before = await mockWriteQueue.retryAllCalled
+        XCTAssertFalse(before)
         await monitor.handleAccountStatusChange(to: .available)
-        XCTAssertTrue(mockWriteQueue.retryAllCalled)
+        let after = await mockWriteQueue.retryAllCalled
+        XCTAssertTrue(after)
     }
 
     func test_retryAll_notCalledWhenAccountUnavailable() async {
@@ -19,10 +21,12 @@ final class CloudKitAccountStatusTests: XCTestCase {
         let monitor = CKAccountStatusMonitor(writeQueue: mockWriteQueue)
 
         await monitor.handleAccountStatusChange(to: .noAccount)
-        XCTAssertFalse(mockWriteQueue.retryAllCalled)
+        let afterNoAccount = await mockWriteQueue.retryAllCalled
+        XCTAssertFalse(afterNoAccount)
 
         await monitor.handleAccountStatusChange(to: .restricted)
-        XCTAssertFalse(mockWriteQueue.retryAllCalled)
+        let afterRestricted = await mockWriteQueue.retryAllCalled
+        XCTAssertFalse(afterRestricted)
     }
 
     func test_tokenUsageWriteFailure_retriesThreeTimes() async {

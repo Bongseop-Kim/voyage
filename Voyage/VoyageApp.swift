@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 @main
 struct VoyageApp: App {
@@ -17,6 +18,8 @@ struct VoyageApp: App {
 
 @MainActor
 final class AppState: ObservableObject {
+
+    nonisolated let objectWillChange = ObservableObjectPublisher()
 
     let hookServer: HookServer
     let hookInstaller: HookInstaller

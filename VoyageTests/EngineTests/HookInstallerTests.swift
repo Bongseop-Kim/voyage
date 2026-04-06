@@ -6,13 +6,15 @@ final class HookInstallerTests: XCTestCase {
 
     var tempDir: URL!
 
-    override func setUp() throws {
+    override func setUp() {
+        super.setUp()
         tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("VoyageHookInstallerTest-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
     }
 
-    override func tearDown() throws {
+    override func tearDown() {
+        super.tearDown()
         try? FileManager.default.removeItem(at: tempDir)
     }
 

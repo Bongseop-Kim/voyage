@@ -36,7 +36,7 @@ final class ApprovalWaiterTests: XCTestCase {
         let waiter = ApprovalWaiter(cloudKitStore: mockStore)
         let requestId = UUID()
 
-        mockStore.decisions[requestId] = .approved
+        await mockStore.setDecision(.approved, for: requestId)
 
         let decision = await waiter.waitForDecision(requestId: requestId, timeout: 5.0)
         XCTAssertEqual(decision, .approved)
@@ -56,7 +56,7 @@ final class ApprovalWaiterTests: XCTestCase {
         let waiter = ApprovalWaiter(cloudKitStore: mockStore)
         let requestId = UUID()
 
-        mockStore.decisions[requestId] = .rejected(reason: "사용자 거절")
+        await mockStore.setDecision(.rejected(reason: "사용자 거절"), for: requestId)
 
         let decision = await waiter.waitForDecision(requestId: requestId, timeout: 5.0)
         if case .rejected(let reason) = decision {
@@ -71,6 +71,10 @@ final class ApprovalWaiterTests: XCTestCase {
 
 actor MockCKApprovalStore: CloudKitStoreProtocol {
     var decisions: [UUID: ApprovalDecision] = [:]
+
+    func setDecision(_ decision: ApprovalDecision, for requestId: UUID) {
+        decisions[requestId] = decision
+    }
 
     func fetchApprovalDecision(requestId: UUID) async -> ApprovalDecision? {
         return decisions[requestId]
