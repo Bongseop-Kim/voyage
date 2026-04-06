@@ -27,6 +27,11 @@ protocol CloudKitStoreProtocol {
 
     // MARK: - ApprovalRequest
     func insertApprovalRequest(_ request: ApprovalRequest) async throws
+    @discardableResult
+    func insertApprovalRequest(agentId: UUID, runId: String, kind: ApprovalKind,
+                               payload: String, triggerKind: ApprovalTriggerKind,
+                               toolName: String?) async throws -> ApprovalRequest
+    func waitForApprovalDecision(id: UUID, timeout: TimeInterval) async throws -> ApprovalStatus
     func updateApprovalRequest(
         id: UUID,
         status: ApprovalStatus,
@@ -38,11 +43,15 @@ protocol CloudKitStoreProtocol {
     func fetchPendingApprovalRequests(agentId: UUID) async throws -> [ApprovalRequest]
 
     // MARK: - ActivityLog
-    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String) async throws
+    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String, summary: String?) async throws
     func fetchRecentLogs(agentId: UUID, limit: Int) async throws -> [ActivityLog]
 
     // MARK: - TokenUsage
     func upsertTokenUsage(runId: String, inputTokens: Int, outputTokens: Int, cachedInputTokens: Int, partial: Bool) async throws
+    @discardableResult
+    func insertTokenUsage(agentId: UUID, runId: String, provider: TokenProvider,
+                          inputTokens: Int, outputTokens: Int, cachedInputTokens: Int,
+                          partial: Bool) async throws -> TokenUsage
 
     // MARK: - Agent (full update)
     func updateAgent(_ agent: VoyageAgent) async throws

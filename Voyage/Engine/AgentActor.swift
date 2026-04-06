@@ -5,10 +5,6 @@ enum AgentActorError: Error, Equatable {
     case turnAlreadyRunning
 }
 
-// RedactionFilter stub (Plan 4 will implement fully)
-enum RedactionFilter {
-    static func apply(_ text: String) -> String { return text }
-}
 
 actor AgentActor: AppServerClientDelegate {
 
@@ -79,13 +75,14 @@ actor AgentActor: AppServerClientDelegate {
     // MARK: - AppServerClientDelegate
 
     func didReceiveOutputDelta(_ event: OutputDeltaEvent) async {
-        let redacted = RedactionFilter.apply(event.delta)
+        let redacted = RedactionFilter.redact(event.delta)
         try? await store.appendLog(
             agentId: agentId,
             runId: currentRunId,
             stream: .output,
             level: .info,
-            payload: redacted
+            payload: redacted,
+            summary: nil
         )
     }
 
@@ -178,7 +175,8 @@ actor AgentActor: AppServerClientDelegate {
             runId: currentRunId,
             stream: .system,
             level: .warn,
-            payload: "ChatGPT rate limit 임박 (usedPercent: \(limits.primary.usedPercent)%)"
+            payload: "ChatGPT rate limit 임박 (usedPercent: \(limits.primary.usedPercent)%)",
+            summary: nil
         )
     }
 
@@ -188,7 +186,8 @@ actor AgentActor: AppServerClientDelegate {
             runId: currentRunId,
             stream: .system,
             level: .warn,
-            payload: "Codex 내장 subagent 감지. MVP 미지원, 로그만 기록."
+            payload: "Codex 내장 subagent 감지. MVP 미지원, 로그만 기록.",
+            summary: nil
         )
     }
 

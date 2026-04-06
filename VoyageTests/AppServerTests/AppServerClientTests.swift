@@ -25,12 +25,38 @@ actor MockCloudKitStore: CloudKitStoreProtocol {
         )
     }
 
-    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String) async throws {
+    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String, summary: String?) async throws {
         _logCount += 1
     }
 
     func insertApprovalRequest(_ request: ApprovalRequest) async throws {
         approvalRequests.append(request)
+    }
+
+    func insertApprovalRequest(agentId: UUID, runId: String, kind: ApprovalKind,
+                               payload: String, triggerKind: ApprovalTriggerKind,
+                               toolName: String?) async throws -> ApprovalRequest {
+        let req = ApprovalRequest(id: UUID(), agentId: agentId, kind: kind,
+                                  payload: payload, status: .pending,
+                                  triggerKind: triggerKind, toolName: toolName,
+                                  decidedByKind: nil, decidedById: nil,
+                                  decidedAt: nil, decisionNote: nil,
+                                  createdAt: Date())
+        approvalRequests.append(req)
+        return req
+    }
+
+    func insertTokenUsage(agentId: UUID, runId: String, provider: TokenProvider,
+                          inputTokens: Int, outputTokens: Int, cachedInputTokens: Int,
+                          partial: Bool) async throws -> TokenUsage {
+        return TokenUsage(id: UUID(), agentId: agentId, runId: runId, provider: provider,
+                          inputTokens: inputTokens, outputTokens: outputTokens,
+                          cachedInputTokens: cachedInputTokens, partial: partial,
+                          recordedAt: Date())
+    }
+
+    func waitForApprovalDecision(id: UUID, timeout: TimeInterval) async throws -> ApprovalStatus {
+        return .approved
     }
     func updateAgent(_ agent: VoyageAgent) async throws {}
     func save(_ project: VoyageProject) async throws {}

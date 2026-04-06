@@ -1,6 +1,8 @@
 import CloudKit
 
 final class CloudKitStore: CloudKitStoreProtocol {
+    static let shared = CloudKitStore()
+
     private let container: CKContainer
     private var db: CKDatabase { container.privateCloudDatabase }
     private let writeQueue = WriteQueue()
@@ -60,6 +62,37 @@ final class CloudKitStore: CloudKitStoreProtocol {
 
     // MARK: - ApprovalRequest
     func insertApprovalRequest(_ request: ApprovalRequest) async throws { try await saveRecord(request.toCKRecord()) }
+
+    @discardableResult
+    func insertApprovalRequest(agentId: UUID, runId: String, kind: ApprovalKind,
+                               payload: String, triggerKind: ApprovalTriggerKind,
+                               toolName: String?) async throws -> ApprovalRequest {
+        let request = ApprovalRequest(id: UUID(), agentId: agentId, kind: kind,
+                                      payload: payload, status: .pending,
+                                      triggerKind: triggerKind, toolName: toolName,
+                                      decidedByKind: nil, decidedById: nil,
+                                      decidedAt: nil, decisionNote: nil,
+                                      createdAt: Date())
+        try await saveRecord(request.toCKRecord())
+        return request
+    }
+
+    func waitForApprovalDecision(id: UUID, timeout: TimeInterval) async throws -> ApprovalStatus {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if let request = try await fetchApprovalRequest(id: id),
+               request.status != .pending {
+                return request.status
+            }
+            try await Task.sleep(nanoseconds: 2_000_000_000)  // 2초 폴링
+        }
+        throw ApprovalTimeoutError()
+    }
+
+    private func fetchApprovalRequest(id: UUID) async throws -> ApprovalRequest? {
+        let record = try? await db.record(for: CKRecord.ID(recordName: id.uuidString))
+        return record.flatMap(ApprovalRequest.init(record:))
+    }
     func updateApprovalRequest(id: UUID, status: ApprovalStatus, decidedByKind: DecidedByKind, decidedById: String?, decidedAt: Date, decisionNote: String?) async throws {
         let record = try await db.record(for: CKRecord.ID(recordName: id.uuidString))
         record["status"] = status.rawValue
@@ -79,8 +112,8 @@ final class CloudKitStore: CloudKitStoreProtocol {
     func updateAgent(_ agent: VoyageAgent) async throws { try await saveRecord(agent.toCKRecord()) }
 
     // MARK: - ActivityLog
-    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String) async throws {
-        let log = ActivityLog(id: UUID(), agentId: agentId, runId: runId, stream: stream, level: level, redactedPayload: payload, summary: nil, createdAt: Date())
+    func appendLog(agentId: UUID, runId: String, stream: LogStream, level: LogLevel, payload: String, summary: String?) async throws {
+        let log = ActivityLog(id: UUID(), agentId: agentId, runId: runId, stream: stream, level: level, redactedPayload: payload, summary: summary, createdAt: Date())
         try await saveRecord(log.toCKRecord())
     }
     func fetchRecentLogs(agentId: UUID, limit: Int) async throws -> [ActivityLog] {
@@ -90,6 +123,18 @@ final class CloudKitStore: CloudKitStoreProtocol {
     }
 
     // MARK: - TokenUsage
+    @discardableResult
+    func insertTokenUsage(agentId: UUID, runId: String, provider: TokenProvider,
+                          inputTokens: Int, outputTokens: Int, cachedInputTokens: Int,
+                          partial: Bool) async throws -> TokenUsage {
+        let usage = TokenUsage(id: UUID(), agentId: agentId, runId: runId, provider: provider,
+                               inputTokens: inputTokens, outputTokens: outputTokens,
+                               cachedInputTokens: cachedInputTokens, partial: partial,
+                               recordedAt: Date())
+        try await saveRecord(usage.toCKRecord())
+        return usage
+    }
+
     func upsertTokenUsage(runId: String, inputTokens: Int, outputTokens: Int, cachedInputTokens: Int, partial: Bool) async throws {
         let predicate = NSPredicate(format: "runId == %@", runId)
         let query = CKQuery(recordType: TokenUsage.recordType, predicate: predicate)
