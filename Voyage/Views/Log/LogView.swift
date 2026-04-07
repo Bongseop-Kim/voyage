@@ -1,4 +1,5 @@
 import SwiftUI
+import os
 
 struct LogView: View {
     let agentId: UUID
@@ -88,13 +89,15 @@ struct LogView: View {
         }
     }
 
+    private static let logger = Logger(subsystem: "ai.voyage", category: "LogView")
+
     private func fetchLogs() async {
         isLoading = true
         defer { isLoading = false }
         do {
             logs = try await store.fetchRecentLogs(agentId: agentId, limit: fetchLimit)
         } catch {
-            // 로그 fetch 실패는 화면에 조용히 처리
+            Self.logger.error("로그 fetch 실패 agentId=\(agentId): \(error)")
         }
     }
 }

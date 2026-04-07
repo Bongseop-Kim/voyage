@@ -25,7 +25,10 @@ struct AnyCodable: Codable {
         } else if let dict = try? container.decode([String: AnyCodable].self) {
             value = dict.mapValues { $0.value as Any }
         } else {
-            value = nil
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "AnyCodable: unsupported JSON type"
+            )
         }
     }
 
@@ -47,7 +50,13 @@ struct AnyCodable: Codable {
         case let dict as [String: Any]:
             try container.encode(dict.mapValues { AnyCodable($0) })
         default:
-            try container.encodeNil()
+            throw EncodingError.invalidValue(
+                value as Any,
+                EncodingError.Context(
+                    codingPath: encoder.codingPath,
+                    debugDescription: "AnyCodable: unsupported type \(type(of: value as Any))"
+                )
+            )
         }
     }
 

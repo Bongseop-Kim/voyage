@@ -19,6 +19,7 @@ extension ApprovalRequest {
     static let recordType = "ApprovalRequest"
     init?(record: CKRecord) {
         guard
+            record.recordType == ApprovalRequest.recordType,
             let idString = record["id"] as? String, let id = UUID(uuidString: idString),
             let agentIdString = record["agentId"] as? String, let agentId = UUID(uuidString: agentIdString),
             let kindRaw = record["kind"] as? String, let kind = ApprovalKind(rawValue: kindRaw),
@@ -35,7 +36,8 @@ extension ApprovalRequest {
         self.decisionNote = record["decisionNote"] as? String; self.createdAt = createdAt
     }
     func toCKRecord(existingRecord: CKRecord? = nil) -> CKRecord {
-        let record = existingRecord ?? CKRecord(recordType: ApprovalRequest.recordType, recordID: CKRecord.ID(recordName: id.uuidString))
+        let matchedRecord = existingRecord.flatMap { $0.recordID.recordName == id.uuidString ? $0 : nil }
+        let record = matchedRecord ?? CKRecord(recordType: ApprovalRequest.recordType, recordID: CKRecord.ID(recordName: id.uuidString))
         record["id"] = id.uuidString; record["agentId"] = agentId.uuidString; record["kind"] = kind.rawValue
         record["payload"] = payload; record["status"] = status.rawValue; record["triggerKind"] = triggerKind.rawValue
         record["toolName"] = toolName; record["decidedByKind"] = decidedByKind?.rawValue

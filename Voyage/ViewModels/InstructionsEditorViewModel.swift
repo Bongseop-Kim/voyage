@@ -13,6 +13,7 @@ final class InstructionsEditorViewModel: ObservableObject {
 
     private var originalContent: String = ""
     private var originalFilePath: String = ""
+    private var originalMode: InstructionsBundleMode = .managed
     private var bundleId: UUID?
 
     let agentId: UUID
@@ -24,6 +25,7 @@ final class InstructionsEditorViewModel: ObservableObject {
     }
 
     var hasUnsavedChanges: Bool {
+        if mode != originalMode { return true }
         switch mode {
         case .managed:  return content != originalContent
         case .external: return filePath != originalFilePath
@@ -39,6 +41,7 @@ final class InstructionsEditorViewModel: ObservableObject {
                 mode = bundle.mode
                 content = bundle.content
                 filePath = bundle.filePath
+                originalMode = bundle.mode
                 originalContent = bundle.content
                 originalFilePath = bundle.filePath
             }
@@ -62,6 +65,7 @@ final class InstructionsEditorViewModel: ObservableObject {
         )
         do {
             try await store.save(bundle)
+            originalMode = mode
             originalContent = content
             originalFilePath = filePath
             bundleId = bundle.id

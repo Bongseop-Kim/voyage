@@ -58,7 +58,9 @@ struct HookInstaller {
         """
         #!/bin/bash
         INPUT=$(cat)
-        RESPONSE=$(curl -s -f -X POST "http://127.0.0.1:${VOYAGE_HOOK_PORT}/hook" \\
+        CONNECT_TIMEOUT=${VOYAGE_HOOK_CONNECT_TIMEOUT_SECONDS:-2}
+        MAX_TIME=${VOYAGE_HOOK_TIMEOUT_SECONDS:-10}
+        RESPONSE=$(curl -s -f --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" -X POST "http://127.0.0.1:${VOYAGE_HOOK_PORT}/hook" \\
           -H "Content-Type: application/json" \\
           -d "$(echo "$INPUT" | jq \\
             --arg agentId "$VOYAGE_AGENT_ID" \\

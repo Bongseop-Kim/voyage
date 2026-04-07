@@ -18,6 +18,12 @@ final class ViewModelMockStore: CloudKitStoreProtocol {
     var didSaveBudgetPolicy = false
     var didSaveBundle = false
 
+    // MARK: Last-saved payloads (for assertion)
+
+    var lastSavedAgent: VoyageAgent?
+    var lastSavedBudgetPolicy: BudgetPolicy?
+    var lastSavedBundle: AgentInstructionsBundle?
+
     // MARK: - Project
 
     // MVP 단일 프로젝트 — AgentListViewModel.load()가 프로젝트 목록을 먼저 조회하므로
@@ -34,7 +40,7 @@ final class ViewModelMockStore: CloudKitStoreProtocol {
 
     // MARK: - Agent
 
-    func save(_ agent: VoyageAgent) async throws { didSaveAgent = true }
+    func save(_ agent: VoyageAgent) async throws { didSaveAgent = true; lastSavedAgent = agent }
     func fetchAgent(id: UUID) async throws -> VoyageAgent? { stubbedAgents.first { $0.id == id } }
     func fetchAgents(projectId: UUID) async throws -> [VoyageAgent] { stubbedAgents }
     func updateAgentStatus(id: UUID, status: AgentStatus, pauseReason: PauseReason?) async throws {}
@@ -42,7 +48,7 @@ final class ViewModelMockStore: CloudKitStoreProtocol {
 
     // MARK: - BudgetPolicy
 
-    func save(_ policy: BudgetPolicy) async throws { didSaveBudgetPolicy = true }
+    func save(_ policy: BudgetPolicy) async throws { didSaveBudgetPolicy = true; lastSavedBudgetPolicy = policy }
     func fetchBudgetPolicy(agentId: UUID) async throws -> BudgetPolicy? { stubbedBudgetPolicy }
 
     // MARK: - BudgetIncident
@@ -112,6 +118,10 @@ final class ViewModelMockStore: CloudKitStoreProtocol {
 
     // MARK: - AgentInstructionsBundle
 
-    func save(_ bundle: AgentInstructionsBundle) async throws { didSaveBundle = true }
+    func save(_ bundle: AgentInstructionsBundle) async throws {
+        didSaveBundle = true
+        lastSavedBundle = bundle
+        stubbedBundle = bundle
+    }
     func fetchInstructionsBundle(agentId: UUID) async throws -> AgentInstructionsBundle? { stubbedBundle }
 }

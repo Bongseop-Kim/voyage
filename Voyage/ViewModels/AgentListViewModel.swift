@@ -22,6 +22,7 @@ final class AgentListViewModel: ObservableObject {
 
     func load() async {
         isLoading = true
+        error = nil
         defer { isLoading = false }
         do {
             // MVP: 모든 프로젝트의 에이전트를 합쳐서 표시

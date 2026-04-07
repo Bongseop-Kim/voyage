@@ -19,6 +19,12 @@ final class AgentCreateViewModelTests: XCTestCase {
         XCTAssertFalse(vm.canSave)
     }
 
+    func test_canSave_isFalse_whenNameIsWhitespaceOnly() async {
+        let vm = AgentCreateViewModel(store: ViewModelMockStore())
+        vm.name = "   "
+        XCTAssertFalse(vm.canSave)
+    }
+
     func test_canSave_isTrue_whenNameIsNotEmpty() async {
         let vm = AgentCreateViewModel(store: ViewModelMockStore())
         vm.name = "내 에이전트"

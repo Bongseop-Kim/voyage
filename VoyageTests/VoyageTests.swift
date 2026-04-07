@@ -10,8 +10,8 @@ import Testing
 
 struct VoyageTests {
 
-    @Test func example() async throws {
-        // Write your test here and use APIs like `#expect(...)` to check expected conditions.
+    @Test func agentRecordType_hasExpectedValue() {
+        #expect(VoyageAgent.recordType == "Agent")
     }
 
 }

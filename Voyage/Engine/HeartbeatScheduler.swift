@@ -13,6 +13,7 @@ actor HeartbeatScheduler {
 
     private var agents: [UUID: AgentActor] = [:]
     private var scheduleTasks: [UUID: Task<Void, Never>] = [:]
+    private var reservedSlots: Set<UUID> = []
 
     private let contextBuilder: ContextBuilder
     private let contextProvider: @Sendable (UUID) async -> HeartbeatContext
@@ -30,6 +31,7 @@ actor HeartbeatScheduler {
     }
 
     func register(_ agentId: UUID, actor: AgentActor) {
+        scheduleTasks[agentId]?.cancel()
         agents[agentId] = actor
         startScheduleLoop(for: agentId, actor: actor)
     }
@@ -46,6 +48,17 @@ actor HeartbeatScheduler {
             if await actor.isBusy { activeCount += 1 }
         }
         return activeCount < HeartbeatScheduler.maxConcurrentAgents
+    }
+
+    /// 슬롯을 원자적으로 예약한다. 상한 초과 시 false 반환.
+    func reserveSlot(forAgent agentId: UUID) -> Bool {
+        guard reservedSlots.count < HeartbeatScheduler.maxConcurrentAgents else { return false }
+        reservedSlots.insert(agentId)
+        return true
+    }
+
+    func releaseSlot(forAgent agentId: UUID) {
+        reservedSlots.remove(agentId)
     }
 
     func pauseAll() async {
@@ -98,10 +111,9 @@ actor HeartbeatScheduler {
                     break
                 }
                 guard !Task.isCancelled else { break }
-                let allowed = await self.canStartTurn()
-                guard allowed else { continue }
                 let busy = await actor.isBusy
                 guard !busy else { continue }
+                guard await self.reserveSlot(forAgent: agentId) else { continue }
                 let ctx = await contextProvider(agentId)
                 let prompt = contextBuilder.buildHeartbeatPrompt(
                     agentId: agentId,
@@ -111,6 +123,7 @@ actor HeartbeatScheduler {
                     recentLogs: ctx.recentLogs
                 )
                 try? await actor.startTurn(context: prompt)
+                await self.releaseSlot(forAgent: agentId)
             }
         }
         scheduleTasks[agentId] = task

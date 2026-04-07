@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import SwiftUI
+import os
 
 @MainActor
 final class AgentCreateViewModel: ObservableObject {
@@ -19,12 +20,18 @@ final class AgentCreateViewModel: ObservableObject {
     @Published var error: String?
 
     private let store: CloudKitStoreProtocol
+    private static let logger = Logger(subsystem: "ai.voyage", category: "AgentCreateViewModel")
 
     init(store: CloudKitStoreProtocol) {
         self.store = store
     }
 
-    var canSave: Bool { !name.trimmingCharacters(in: .whitespaces).isEmpty }
+    var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespaces).isEmpty
+            && limitTokens > 0
+            && (0...100).contains(warnPercent)
+            && (maxTokensPerRun == nil || maxTokensPerRun! > 0)
+    }
 
     // Codex는 maxTokensPerRun 미적용
     var resolvedMaxTokensPerRun: Int? {
@@ -74,8 +81,18 @@ final class AgentCreateViewModel: ObservableObject {
 
         do {
             try await store.save(agent)
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        do {
             try await store.save(policy)
         } catch {
+            do {
+                try await store.delete(agent)
+            } catch let deleteError {
+                Self.logger.error("에이전트 저장 롤백 실패 agentId=\(agentId): \(deleteError)")
+            }
             self.error = error.localizedDescription
         }
     }

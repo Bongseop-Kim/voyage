@@ -9,6 +9,7 @@ protocol CloudKitStoreProtocol {
 
     // MARK: - Agent
     func save(_ agent: VoyageAgent) async throws
+    func delete(_ agent: VoyageAgent) async throws
     func fetchAgent(id: UUID) async throws -> VoyageAgent?
     func fetchAgents(projectId: UUID) async throws -> [VoyageAgent]
     func updateAgentStatus(id: UUID, status: AgentStatus, pauseReason: PauseReason?) async throws
@@ -49,7 +50,7 @@ protocol CloudKitStoreProtocol {
     func fetchRecentLogs(agentId: UUID, limit: Int) async throws -> [ActivityLog]
 
     // MARK: - TokenUsage
-    func upsertTokenUsage(runId: String, inputTokens: Int, outputTokens: Int, cachedInputTokens: Int, partial: Bool) async throws
+    func upsertTokenUsage(agentId: UUID, provider: TokenProvider, runId: String, inputTokens: Int, outputTokens: Int, cachedInputTokens: Int, partial: Bool) async throws
     @discardableResult
     func insertTokenUsage(agentId: UUID, runId: String, provider: TokenProvider,
                           inputTokens: Int, outputTokens: Int, cachedInputTokens: Int,

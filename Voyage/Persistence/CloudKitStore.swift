@@ -26,6 +26,9 @@ final class CloudKitStore: CloudKitStoreProtocol {
 
     // MARK: - Agent
     func save(_ agent: VoyageAgent) async throws { try await saveRecord(agent.toCKRecord()) }
+    func delete(_ agent: VoyageAgent) async throws {
+        try await db.deleteRecord(withID: CKRecord.ID(recordName: agent.id.uuidString))
+    }
     func fetchAgent(id: UUID) async throws -> VoyageAgent? {
         let record = try await db.record(for: CKRecord.ID(recordName: id.uuidString))
         return VoyageAgent(record: record)
@@ -97,6 +100,7 @@ final class CloudKitStore: CloudKitStoreProtocol {
     func waitForApprovalDecision(id: UUID, timeout: TimeInterval) async throws -> ApprovalStatus {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
+            try Task.checkCancellation()
             if let request = try await fetchApprovalRequest(id: id),
                request.status != .pending {
                 return request.status
@@ -152,7 +156,7 @@ final class CloudKitStore: CloudKitStoreProtocol {
         return usage
     }
 
-    func upsertTokenUsage(runId: String, inputTokens: Int, outputTokens: Int, cachedInputTokens: Int, partial: Bool) async throws {
+    func upsertTokenUsage(agentId: UUID, provider: TokenProvider, runId: String, inputTokens: Int, outputTokens: Int, cachedInputTokens: Int, partial: Bool) async throws {
         let predicate = NSPredicate(format: "runId == %@", runId)
         let query = CKQuery(recordType: TokenUsage.recordType, predicate: predicate)
         let existing = try await fetchAll(query: query, resultsLimit: 1, transform: { $0 })
@@ -167,6 +171,8 @@ final class CloudKitStore: CloudKitStoreProtocol {
         } else {
             let newRecord = CKRecord(recordType: TokenUsage.recordType, recordID: CKRecord.ID(recordName: runId))
             newRecord["runId"] = runId
+            newRecord["agentId"] = agentId.uuidString
+            newRecord["provider"] = provider.rawValue
             newRecord["inputTokens"] = inputTokens
             newRecord["outputTokens"] = outputTokens
             newRecord["cachedInputTokens"] = cachedInputTokens
@@ -195,29 +201,20 @@ final class CloudKitStore: CloudKitStoreProtocol {
     func saveTokenUsageWithRetry(
         _ usage: TokenUsage,
         onAttempt: (() -> Void)? = nil,
-        maxRetries: Int = 3
+        retryPolicy: RetryPolicy = .default
     ) async throws {
-        var lastError: Error?
-        for attempt in 1...maxRetries {
+        try await retryPolicy.run {
             onAttempt?()
-            do {
-                try await upsertTokenUsage(
-                    runId: usage.runId,
-                    inputTokens: usage.inputTokens,
-                    outputTokens: usage.outputTokens,
-                    cachedInputTokens: usage.cachedInputTokens,
-                    partial: usage.partial
-                )
-                return
-            } catch {
-                lastError = error
-                if attempt < maxRetries {
-                    let delay = UInt64(pow(2.0, Double(attempt - 1))) * 1_000_000_000
-                    try? await Task.sleep(nanoseconds: delay)
-                }
-            }
+            try await self.upsertTokenUsage(
+                agentId: usage.agentId,
+                provider: usage.provider,
+                runId: usage.runId,
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+                cachedInputTokens: usage.cachedInputTokens,
+                partial: usage.partial
+            )
         }
-        throw lastError!
     }
 
     // MARK: - Private Helpers
@@ -248,7 +245,7 @@ final class CloudKitStore: CloudKitStoreProtocol {
             }
             cursor = nextCursor
         } while cursor != nil && results.count < resultsLimit
-        return results
+        return Array(results.prefix(resultsLimit))
     }
 }
 

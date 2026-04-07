@@ -22,6 +22,8 @@ final class AgentListViewModelTests: XCTestCase {
 
         XCTAssertFalse(vm.isLoading)
         let task = Task { await vm.load() }
+        await Task.yield()
+        XCTAssertTrue(vm.isLoading)
         await task.value
         XCTAssertFalse(vm.isLoading)
     }

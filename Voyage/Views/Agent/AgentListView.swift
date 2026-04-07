@@ -55,6 +55,12 @@ struct AgentListView: View {
                     systemImage: "cpu",
                     description: Text("+ 버튼으로 에이전트를 추가하세요.")
                 )
+            } else if vm.filteredAgents.isEmpty {
+                ContentUnavailableView(
+                    "검색 결과 없음",
+                    systemImage: "magnifyingglass",
+                    description: Text("조건에 맞는 에이전트가 없습니다.")
+                )
             }
         }
         .task {

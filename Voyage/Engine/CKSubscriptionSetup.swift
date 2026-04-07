@@ -38,7 +38,11 @@ enum CKSubscriptionSetup {
         do {
             try await db.save(subscription)
         } catch let error as CKError where error.code == .serverRejectedRequest {
-            // 이미 등록된 구독 — 무시
+            let isAlreadyExists = error.localizedDescription.lowercased().contains("already")
+                || (error.userInfo.values.contains { "\($0)".lowercased().contains("already") })
+            if !isAlreadyExists {
+                throw error
+            }
         }
     }
 }

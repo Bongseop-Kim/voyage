@@ -229,7 +229,7 @@ final class ProcessClientJSONLTests: XCTestCase {
         let client = ProcessClient(agentId: UUID(), runId: "run-005", store: store,
                                    maxTokensPerRun: nil)
 
-        let sensitiveContent = "API key: sk-proj-supersecretkey1234567890ABCDE"
+        let sensitiveContent = "API key: sk-proj-TEST-REDACTION-CHECK-ONLY"
         let line = """
         {"type":"message","content":"\(sensitiveContent)"}
         """
@@ -237,7 +237,7 @@ final class ProcessClientJSONLTests: XCTestCase {
 
         let logs = await store.appendedLogs
         XCTAssertEqual(logs.count, 1)
-        XCTAssertFalse(logs[0].payload.contains("sk-proj-supersecretkey1234567890ABCDE"))
+        XCTAssertFalse(logs[0].payload.contains("sk-proj-TEST-REDACTION-CHECK-ONLY"))
         XCTAssertTrue(logs[0].payload.contains("[REDACTED]"))
     }
 

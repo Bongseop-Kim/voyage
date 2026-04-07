@@ -114,7 +114,7 @@ actor MockAppServerClient: AppServerClientProtocol {
 
 // MARK: - MockAppServerClientDelegate
 
-final class MockAppServerClientDelegate: AppServerClientDelegate, @unchecked Sendable {
+actor MockAppServerClientDelegate: AppServerClientDelegate {
     var outputDeltas: [String] = []
     var approvalRequests: [RequestApprovalEvent] = []
     var tokenUsageEvents: [TokenUsageUpdatedEvent] = []
@@ -198,7 +198,8 @@ final class CodexEventRouterRoutingTests: XCTestCase {
         {"jsonrpc":"2.0","method":"outputDelta","params":{"delta":"Hello","turnId":"t1"}}
         """
         await router.route(jsonLine: json)
-        XCTAssertEqual(delegate.outputDeltas, ["Hello"])
+        let outputDeltas = await delegate.outputDeltas
+        XCTAssertEqual(outputDeltas, ["Hello"])
     }
 
     func test_route_commandApproval_callsDelegate() async {
@@ -208,8 +209,9 @@ final class CodexEventRouterRoutingTests: XCTestCase {
         {"jsonrpc":"2.0","method":"item/commandExecution/requestApproval","params":{"id":"ap-1","type":"commandExecution","turnId":"t1","command":"rm -rf"}}
         """
         await router.route(jsonLine: json)
-        XCTAssertEqual(delegate.approvalRequests.count, 1)
-        XCTAssertEqual(delegate.approvalRequests.first?.command, "rm -rf")
+        let approvalRequests = await delegate.approvalRequests
+        XCTAssertEqual(approvalRequests.count, 1)
+        XCTAssertEqual(approvalRequests.first?.command, "rm -rf")
     }
 
     func test_route_fileChangeApproval_callsDelegate() async {
@@ -219,8 +221,9 @@ final class CodexEventRouterRoutingTests: XCTestCase {
         {"jsonrpc":"2.0","method":"item/fileChange/requestApproval","params":{"id":"ap-2","type":"fileChange","turnId":"t1","filePath":"/tmp/x.txt"}}
         """
         await router.route(jsonLine: json)
-        XCTAssertEqual(delegate.approvalRequests.count, 1)
-        XCTAssertEqual(delegate.approvalRequests.first?.filePath, "/tmp/x.txt")
+        let approvalRequests = await delegate.approvalRequests
+        XCTAssertEqual(approvalRequests.count, 1)
+        XCTAssertEqual(approvalRequests.first?.filePath, "/tmp/x.txt")
     }
 
     func test_route_tokenUsageUpdated_callsDelegate() async {
@@ -230,8 +233,9 @@ final class CodexEventRouterRoutingTests: XCTestCase {
         {"jsonrpc":"2.0","method":"thread/tokenUsage/updated","params":{"tokenUsage":{"inputTokens":100,"outputTokens":50,"cachedInputTokens":10}}}
         """
         await router.route(jsonLine: json)
-        XCTAssertEqual(delegate.tokenUsageEvents.count, 1)
-        XCTAssertEqual(delegate.tokenUsageEvents.first?.tokenUsage.inputTokens, 100)
+        let tokenUsageEvents = await delegate.tokenUsageEvents
+        XCTAssertEqual(tokenUsageEvents.count, 1)
+        XCTAssertEqual(tokenUsageEvents.first?.tokenUsage.inputTokens, 100)
     }
 
     func test_route_turnCompleted_callsDelegate() async {
@@ -241,8 +245,9 @@ final class CodexEventRouterRoutingTests: XCTestCase {
         {"jsonrpc":"2.0","method":"turn/completed","params":{"turnId":"t1","usage":{"inputTokens":200,"outputTokens":100,"cachedInputTokens":50}}}
         """
         await router.route(jsonLine: json)
-        XCTAssertEqual(delegate.turnCompletedEvents.count, 1)
-        XCTAssertEqual(delegate.turnCompletedEvents.first?.turnId, "t1")
+        let turnCompletedEvents = await delegate.turnCompletedEvents
+        XCTAssertEqual(turnCompletedEvents.count, 1)
+        XCTAssertEqual(turnCompletedEvents.first?.turnId, "t1")
     }
 
     func test_route_collabToolCall_callsDelegate() async {
@@ -252,7 +257,8 @@ final class CodexEventRouterRoutingTests: XCTestCase {
         {"jsonrpc":"2.0","method":"collabToolCall","params":{}}
         """
         await router.route(jsonLine: json)
-        XCTAssertEqual(delegate.collabToolCallCount, 1)
+        let collabToolCallCount = await delegate.collabToolCallCount
+        XCTAssertEqual(collabToolCallCount, 1)
     }
 
     func test_route_unknownMethod_doesNotCrash() async {
@@ -263,14 +269,16 @@ final class CodexEventRouterRoutingTests: XCTestCase {
         """
         await router.route(jsonLine: json)
         // No crash, no calls
-        XCTAssertEqual(delegate.outputDeltas.count, 0)
+        let outputDeltas = await delegate.outputDeltas
+        XCTAssertEqual(outputDeltas.count, 0)
     }
 
     func test_route_invalidJSON_doesNotCrash() async {
         let delegate = MockAppServerClientDelegate()
         let router = makeRouter(delegate: delegate)
         await router.route(jsonLine: "not json at all {{{")
-        XCTAssertEqual(delegate.outputDeltas.count, 0)
+        let outputDeltas = await delegate.outputDeltas
+        XCTAssertEqual(outputDeltas.count, 0)
     }
 
     func test_route_rateLimitsUpdated_callsDelegate() async {
@@ -281,6 +289,7 @@ final class CodexEventRouterRoutingTests: XCTestCase {
         {"jsonrpc":"2.0","method":"account/rateLimits/updated","params":{"rateLimits":{"primary":{"usedPercent":85.0,"resetsAt":"\(resetsAt)"}}}}
         """
         await router.route(jsonLine: json)
-        XCTAssertEqual(delegate.rateLimitsEvents.count, 1)
+        let rateLimitsEvents = await delegate.rateLimitsEvents
+        XCTAssertEqual(rateLimitsEvents.count, 1)
     }
 }

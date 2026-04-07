@@ -9,10 +9,15 @@ final class SleepWatcher {
     private var onSleepHandler: (() -> Void)?
     private var onWakeHandler: (() -> Void)?
 
+    deinit {
+        stopObserving()
+    }
+
     func startObserving(
         onSleep: @escaping () -> Void,
         onWake: @escaping () -> Void
     ) {
+        stopObserving()
         onSleepHandler = onSleep
         onWakeHandler = onWake
 

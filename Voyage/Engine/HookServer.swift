@@ -10,6 +10,8 @@ actor HookServer {
     // MARK: - 공개 상태
 
     private(set) var port: UInt16 = 0
+    private(set) var hookToken: String = ""
+    private var _startResumed = false
 
     // MARK: - 의존성
 
@@ -31,14 +33,20 @@ actor HookServer {
     func start() async throws {
         guard !isRunning else { return }
 
+        // 시작마다 새 토큰 발급
+        hookToken = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
+        // loopback 인터페이스에만 바인딩
+        parameters.requiredInterfaceType = .loopback
 
         // 포트 0 → OS가 랜덤 포트 할당
         let listener = try NWListener(using: parameters, on: 0)
         self.listener = listener
 
         // 실제 바인딩된 포트 확인을 위한 continuation
+        _startResumed = false
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             listener.stateUpdateHandler = { [weak self] state in
                 Task { [weak self] in
@@ -48,8 +56,10 @@ actor HookServer {
                         if let port = listener.port {
                             await self.setPort(port.rawValue)
                         }
+                        guard await self.claimStart() else { return }
                         continuation.resume()
                     case .failed(let error):
+                        guard await self.claimStart() else { return }
                         continuation.resume(throwing: error)
                     default:
                         break
@@ -82,7 +92,26 @@ actor HookServer {
         self.port = p
     }
 
+    private func claimStart() -> Bool {
+        guard !_startResumed else { return false }
+        _startResumed = true
+        listener?.stateUpdateHandler = nil
+        return true
+    }
+
     private func handleConnection(_ connection: NWConnection) async {
+        // loopback 외 접속 차단 (defense-in-depth)
+        if case .hostPort(let host, _) = connection.endpoint {
+            let hostStr = "\(host)"
+            let isLoopback = hostStr == "127.0.0.1" || hostStr == "::1"
+                || hostStr.hasPrefix("127.")
+            if !isLoopback {
+                print("[HookServer] 비loopback 접속 차단: \(hostStr)")
+                connection.cancel()
+                return
+            }
+        }
+
         connection.start(queue: .global(qos: .userInitiated))
 
         // HTTP/1.1 요청 수신 (단순 버퍼 읽기)
@@ -135,6 +164,15 @@ actor HookServer {
 
         guard method == "POST" else {
             return HTTPResponse(status: 405, body: #"{"error":"method not allowed"}"#)
+        }
+
+        // 공유 토큰 검증 (X-Voyage-Token 헤더)
+        let tokenHeaderPrefix = "X-Voyage-Token: "
+        let providedToken = lines.dropFirst().first(where: { $0.hasPrefix(tokenHeaderPrefix) })
+            .map { String($0.dropFirst(tokenHeaderPrefix.count)) }
+        guard providedToken == hookToken else {
+            print("[HookServer] 토큰 검증 실패 — 요청 거부")
+            return HTTPResponse(status: 401, body: #"{"error":"unauthorized"}"#)
         }
 
         // Body 추출 (빈 줄 이후)
@@ -192,10 +230,11 @@ actor HookServer {
                 id: approvalRequest.id,
                 timeout: 86400  // 24시간
             )
-        } catch {
-            // 타임아웃
+        } catch is ApprovalTimeoutError {
             let body = #"{"decision":"deny","reason":"승인 대기 시간(24h)이 초과되었습니다. 동일한 작업을 다시 시도하지 마세요."}"#
             return HTTPResponse(status: 200, body: body)
+        } catch {
+            return HTTPResponse(status: 500, body: #"{"error":"internal error"}"#)
         }
 
         switch decision {

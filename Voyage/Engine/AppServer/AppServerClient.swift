@@ -78,18 +78,22 @@ actor AppServerClient: AppServerClientProtocol {
 
     private func readLoop(fileHandle: FileHandle) async {
         let stream = AsyncStream<String> { continuation in
+            var buffer = ""
             fileHandle.readabilityHandler = { handle in
                 let data = handle.availableData
                 guard !data.isEmpty else {
                     continuation.finish()
+                    handle.readabilityHandler = nil
                     return
                 }
-                if let text = String(data: data, encoding: .utf8) {
-                    text.components(separatedBy: "\n").forEach { line in
-                        let trimmed = line.trimmingCharacters(in: .whitespaces)
-                        if !trimmed.isEmpty {
-                            continuation.yield(trimmed)
-                        }
+                guard let text = String(data: data, encoding: .utf8) else { return }
+                buffer += text
+                while let newlineRange = buffer.range(of: "\n") {
+                    let line = String(buffer[buffer.startIndex..<newlineRange.lowerBound])
+                        .trimmingCharacters(in: .whitespaces)
+                    buffer = String(buffer[newlineRange.upperBound...])
+                    if !line.isEmpty {
+                        continuation.yield(line)
                     }
                 }
             }
@@ -138,8 +142,9 @@ actor AppServerClient: AppServerClientProtocol {
         jsonData.append(newline)
 
         // Start timeout task before suspending so it races the response
+        let timeoutNanos = timeoutSeconds.toNanoseconds(fallback: 30_000_000_000)
         let timeoutTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: timeoutNanos)
             await self?.removeContinuation(id: requestId)
         }
 

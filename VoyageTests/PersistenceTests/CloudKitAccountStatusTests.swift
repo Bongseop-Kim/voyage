@@ -29,15 +29,15 @@ final class CloudKitAccountStatusTests: XCTestCase {
         XCTAssertFalse(afterRestricted)
     }
 
-    func test_tokenUsageWriteFailure_retriesThreeTimes() async {
-        let mockStore = FailingCloudKitStore(maxFailures: 3)
-        var attemptCount = 0
+    // MARK: - RetryPolicy tests (validates the same implementation used by CloudKitStore)
 
+    func test_tokenUsageWriteFailure_retriesThreeTimes() async {
+        var attemptCount = 0
         do {
-            try await mockStore.saveTokenUsageWithRetry(
-                makeUsage(),
-                onAttempt: { attemptCount += 1 }
-            )
+            try await RetryPolicy.immediate.run {
+                attemptCount += 1
+                throw CKError(.networkFailure)
+            }
             XCTFail("3회 실패 후 에러를 throw해야 한다")
         } catch {
             XCTAssertEqual(attemptCount, 3)
@@ -45,15 +45,15 @@ final class CloudKitAccountStatusTests: XCTestCase {
     }
 
     func test_tokenUsageWriteFailure_succeedsOnSecondAttempt() async {
-        let mockStore = FailingCloudKitStore(maxFailures: 2)
         var attemptCount = 0
-
         do {
-            try await mockStore.saveTokenUsageWithRetry(
-                makeUsage(),
-                onAttempt: { attemptCount += 1 }
-            )
-            XCTAssertEqual(attemptCount, 3) // 2회 실패 + 1회 성공
+            try await RetryPolicy.immediate.run {
+                attemptCount += 1
+                if attemptCount < 2 {
+                    throw CKError(.networkFailure)
+                }
+            }
+            XCTAssertEqual(attemptCount, 2) // 1회 실패 + 1회 성공
         } catch {
             XCTFail("예상치 못한 에러: \(error)")
         }
@@ -73,36 +73,5 @@ actor MockWriteQueue: WriteQueueProtocol {
 
     func retryAll() async {
         retryAllCalled = true
-    }
-}
-
-/// 독립 클래스: saveTokenUsageWithRetry 재시도 로직 테스트용.
-final class FailingCloudKitStore {
-    private let maxFailures: Int
-    private var failureCount = 0
-
-    init(maxFailures: Int) {
-        self.maxFailures = maxFailures
-    }
-
-    func saveTokenUsageWithRetry(
-        _ usage: TokenUsage,
-        onAttempt: (() -> Void)? = nil,
-        maxRetries: Int = 3
-    ) async throws {
-        var lastError: Error?
-        for attempt in 1...maxRetries {
-            onAttempt?()
-            if failureCount < maxFailures {
-                failureCount += 1
-                lastError = CKError(.networkFailure)
-                if attempt == maxRetries {
-                    throw lastError!
-                }
-                continue
-            } else {
-                return // 성공
-            }
-        }
     }
 }

@@ -21,9 +21,12 @@ extension BudgetPolicy {
             let warnPercent = record["warnPercent"] as? Int,
             let hardStopInt = record["hardStopEnabled"] as? Int
         else { return nil }
+        guard limitTokens >= 0, (0...100).contains(warnPercent) else { return nil }
+        let maxTokensPerRun = record["maxTokensPerRun"] as? Int
+        if let max = maxTokensPerRun, max < 0 { return nil }
         self.id = id; self.agentId = agentId; self.windowKind = windowKind
         self.limitTokens = limitTokens; self.warnPercent = warnPercent; self.hardStopEnabled = hardStopInt != 0
-        self.maxTokensPerRun = record["maxTokensPerRun"] as? Int
+        self.maxTokensPerRun = maxTokensPerRun
     }
     func toCKRecord(existingRecord: CKRecord? = nil) -> CKRecord {
         let record = existingRecord ?? CKRecord(recordType: BudgetPolicy.recordType, recordID: CKRecord.ID(recordName: id.uuidString))

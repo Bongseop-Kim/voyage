@@ -96,12 +96,19 @@ struct AgentCreateView: View {
     }
 
     private func saveAgent() async {
-        // MVP: 첫 번째 프로젝트 사용, 없으면 새 UUID
+        // MVP: 첫 번째 프로젝트 사용, 없으면 기본 프로젝트 생성
         let projectId: UUID
         if let firstProject = try? await store.fetchAllProjects().first {
             projectId = firstProject.id
         } else {
-            projectId = UUID()
+            let defaultProject = VoyageProject(id: UUID(), name: "기본 프로젝트", goal: "", stack: "", context: "", createdAt: Date())
+            do {
+                try await store.save(defaultProject)
+            } catch {
+                vm.error = error.localizedDescription
+                return
+            }
+            projectId = defaultProject.id
         }
         await vm.save(projectId: projectId)
         if vm.error == nil { dismiss() }

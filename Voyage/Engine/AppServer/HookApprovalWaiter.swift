@@ -16,12 +16,16 @@ actor HookApprovalWaiter {
         approvalId: String,
         timeoutSeconds: Double = 86400
     ) async -> HookApprovalDecision {
+        let timeoutNanos = timeoutSeconds.toNanoseconds(fallback: 86_400_000_000_000)
         let timeoutTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(timeoutSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: timeoutNanos)
             await self?.timeoutDecision(id: approvalId)
         }
 
         let decision = await withCheckedContinuation { (continuation: CheckedContinuation<HookApprovalDecision, Never>) in
+            if let existing = pendingDecisions[approvalId] {
+                existing.resume(returning: .decline)
+            }
             pendingDecisions[approvalId] = continuation
         }
 

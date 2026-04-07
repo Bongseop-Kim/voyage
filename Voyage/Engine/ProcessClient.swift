@@ -45,16 +45,16 @@ actor ProcessClient {
     func spawn(
         prompt: String,
         hookPort: UInt16,
+        hookToken: String,
         model: String = "gemini-2.5-pro",
         workingDirectory: URL
     ) async throws {
         let process = Process()
-        self.process = process
 
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+        // prompt는 stdin으로 전달 — argv 노출 및 길이 제한 방지
         process.arguments = [
             "gemini",
-            "-p", prompt,
             "--output-format", "stream-json",
             "--approval-mode=yolo",
             "--model", model
@@ -63,16 +63,26 @@ actor ProcessClient {
 
         // 환경변수 주입
         var env = ProcessInfo.processInfo.environment
-        env["VOYAGE_HOOK_PORT"] = String(hookPort)
-        env["VOYAGE_AGENT_ID"]  = agentId.uuidString
-        env["VOYAGE_RUN_ID"]    = runId
+        env["VOYAGE_HOOK_PORT"]  = String(hookPort)
+        env["VOYAGE_HOOK_TOKEN"] = hookToken
+        env["VOYAGE_AGENT_ID"]   = agentId.uuidString
+        env["VOYAGE_RUN_ID"]     = runId
         process.environment = env
 
+        let stdinPipe = Pipe()
         let outputPipe = Pipe()
+        process.standardInput  = stdinPipe
         process.standardOutput = outputPipe
-        process.standardError  = Pipe()  // stderr 버림 (오류는 JSONL error 이벤트로 수신)
+        process.standardError  = FileHandle.nullDevice  // stderr 버림 (오류는 JSONL error 이벤트로 수신)
 
         try process.run()
+        self.process = process
+
+        // prompt를 stdin으로 쓰고 닫기 (프로세스 목록에 노출되지 않음)
+        if let data = prompt.data(using: .utf8) {
+            stdinPipe.fileHandleForWriting.write(data)
+        }
+        try? stdinPipe.fileHandleForWriting.close()
 
         // JSONL 스트림 비동기 읽기
         let fileHandle = outputPipe.fileHandleForReading

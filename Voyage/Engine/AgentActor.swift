@@ -53,6 +53,7 @@ actor AgentActor: AppServerClientDelegate, AgentActorProtocol {
 
     func startTurn(context: String) async throws {
         guard !isBusy else { throw AgentActorError.turnAlreadyRunning }
+        currentRunId = UUID().uuidString
         isBusy = true
         do {
             if let client = appServerClient as? any AppServerClientProtocol,
@@ -163,16 +164,17 @@ actor AgentActor: AppServerClientDelegate, AgentActorProtocol {
             )
         }
 
-        // HeartbeatRunSummary: 마지막 500자를 summary로 저장
+        // HeartbeatRunSummary: 마지막 500자를 summary로 저장 (redaction 적용)
         let summary = outputDeltaBuffer.extractSummary()
         if !summary.isEmpty {
+            let redactedSummary = RedactionFilter.redact(summary)
             try? await store.appendLog(
                 agentId: agentId,
                 runId: currentRunId,
                 stream: .output,
                 level: .info,
                 payload: "",
-                summary: summary
+                summary: redactedSummary
             )
         }
 
@@ -213,6 +215,13 @@ actor AgentActor: AppServerClientDelegate, AgentActorProtocol {
 
     // MARK: - AgentActorProtocol
     func interruptForSleep(partialUsage: TokenUsage?) async {
+        if let usage = partialUsage {
+            lastKnownCumulativeUsage = CodexTokenSnapshot(
+                inputTokens: usage.inputTokens,
+                outputTokens: usage.outputTokens,
+                cachedInputTokens: usage.cachedInputTokens
+            )
+        }
         await handleSleepSignal()
     }
 
